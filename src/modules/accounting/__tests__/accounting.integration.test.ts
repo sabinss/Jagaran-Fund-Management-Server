@@ -704,3 +704,178 @@ describe("Accounting Equation Consistency", () => {
     expect(Math.abs(leftSide - rightSide)).toBeLessThan(0.01);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════
+// 13. COLLECTION SUMMARIES (dashboard: who has paid)
+// ═══════════════════════════════════════════════════════════════════
+
+describe("Collection summaries", () => {
+  interface Row {
+    memberId: string;
+    memberNumber: number;
+    fullName: string;
+    removed: boolean;
+    amount: string;
+    payments: number;
+    lastPaidOn: string | null;
+  }
+  interface Summary {
+    kind: string;
+    total: string;
+    memberCount: number;
+    members: Row[];
+  }
+
+  let payerId: string; // pays contributions in two months, one is reversed
+  let fineId: string; // fine imposed and partly collected
+  let unpaidFineId: string; // fine imposed, nothing collected
+  let removedId: string; // pays then is soft-deleted
+
+  async function post(path: string, body: Record<string, unknown>) {
+    const res = await request(app)
+      .post(`/api/v1/accounting${path}`)
+      .set(auth())
+      .send(body);
+    expect(res.status).toBe(201);
+    return res.body.data as { id: string };
+  }
+
+  async function summary(kind: string): Promise<Summary> {
+    const res = await request(app)
+      .get(`/api/v1/accounting/collections/${kind}`)
+      .set(auth());
+    expect(res.status).toBe(200);
+    return res.body.data as Summary;
+  }
+
+  beforeAll(async () => {
+    const make = (memberNumber: number, name: string) =>
+      prisma.member
+        .create({
+          data: {
+            memberNumber,
+            fullName: `AcctTest_${name}`,
+            joinDate: new Date("2024-01-01"),
+          },
+        })
+        .then((m) => m.id);
+
+    payerId = await make(9901, "Summary Payer");
+    fineId = await make(9902, "Summary Fined");
+    unpaidFineId = await make(9903, "Summary Unpaid");
+    removedId = await make(9904, "Summary Removed");
+
+    await post("/contributions", {
+      memberId: payerId,
+      amount: "300.00",
+      transactionDate: "2026-02-10",
+      period: "2026-02",
+    });
+    const reversed = await post("/contributions", {
+      memberId: payerId,
+      amount: "999.00",
+      transactionDate: "2026-03-10",
+      period: "2026-03",
+    });
+    await post(`/transactions/${reversed.id}/reverse`, { reason: "Entered twice" });
+
+    await post("/contributions", {
+      memberId: removedId,
+      amount: "50.00",
+      transactionDate: "2026-02-11",
+      period: "2026-02",
+    });
+    await prisma.member.update({
+      where: { id: removedId },
+      data: { deletedAt: new Date() },
+    });
+
+    await post("/fines", {
+      memberId: fineId,
+      amount: "100.00",
+      reason: "Late to meeting",
+      transactionDate: "2026-02-12",
+    });
+    await post("/fines", {
+      memberId: unpaidFineId,
+      amount: "80.00",
+      reason: "Late to meeting",
+      transactionDate: "2026-02-12",
+    });
+    await post("/fines/collect", {
+      memberId: fineId,
+      amount: "40.00",
+      transactionDate: "2026-02-20",
+    });
+  });
+
+  it("lists contributors with net amount, payment count and last payment date", async () => {
+    const data = await summary("contributions");
+    const row = data.members.find((m) => m.memberId === payerId);
+
+    expect(data.kind).toBe("contributions");
+    expect(row).toBeDefined();
+    // The reversed 999.00 contribution must not count, nor offset the 300.00.
+    expect(Number(row!.amount)).toBe(300);
+    expect(row!.payments).toBe(1);
+    expect(row!.lastPaidOn).toBe("2026-02-10");
+    expect(row!.memberNumber).toBe(9901);
+    expect(row!.removed).toBe(false);
+  });
+
+  it("keeps soft-deleted members' payments but flags them", async () => {
+    const data = await summary("contributions");
+    const row = data.members.find((m) => m.memberId === removedId);
+    expect(row).toBeDefined();
+    expect(row!.removed).toBe(true);
+    expect(Number(row!.amount)).toBe(50);
+  });
+
+  it("total equals the sum of the listed members and memberCount matches", async () => {
+    const data = await summary("contributions");
+    const sum = data.members.reduce((acc, m) => acc + Number(m.amount), 0);
+    expect(Number(data.total)).toBeCloseTo(sum, 2);
+    expect(data.memberCount).toBe(data.members.length);
+  });
+
+  it("orders members by member number", async () => {
+    const data = await summary("contributions");
+    const numbers = data.members.map((m) => m.memberNumber);
+    expect(numbers).toEqual([...numbers].sort((a, b) => a - b));
+  });
+
+  it("fines: counts cash collected, not fines imposed", async () => {
+    const data = await summary("fines");
+    const collected = data.members.find((m) => m.memberId === fineId);
+
+    expect(data.kind).toBe("fines");
+    expect(collected).toBeDefined();
+    expect(Number(collected!.amount)).toBe(40);
+    expect(collected!.payments).toBe(1);
+    expect(collected!.lastPaidOn).toBe("2026-02-20");
+  });
+
+  it("fines: a member who was fined but has not paid is not listed", async () => {
+    const data = await summary("fines");
+    expect(data.members.find((m) => m.memberId === unpaidFineId)).toBeUndefined();
+  });
+
+  it("contributors are not mixed into the fines list", async () => {
+    const data = await summary("fines");
+    expect(data.members.find((m) => m.memberId === payerId)).toBeUndefined();
+  });
+
+  it("rejects an unknown collection kind", async () => {
+    const res = await request(app)
+      .get("/api/v1/accounting/collections/loans")
+      .set(auth());
+    expect(res.status).toBe(400);
+  });
+
+  it("requires authentication", async () => {
+    const res = await request(app).get(
+      "/api/v1/accounting/collections/contributions",
+    );
+    expect(res.status).toBe(401);
+  });
+});

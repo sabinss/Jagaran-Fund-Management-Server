@@ -9,6 +9,7 @@ function createMockRepo(): UserRepository {
     updateStatus: vi.fn(),
     softDelete: vi.fn(),
     countActiveAdmins: vi.fn(),
+    findRolesWithPermissions: vi.fn().mockResolvedValue([]),
   } as unknown as UserRepository;
 }
 

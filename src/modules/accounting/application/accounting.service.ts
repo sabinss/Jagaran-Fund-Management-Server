@@ -6,7 +6,12 @@ import {
   NotFoundError,
 } from "../../../common/errors/app-error.js";
 import { ACCOUNTS, EXPENSE_ACCOUNTS } from "../domain/accounts.js";
-import type { JournalEntryInput } from "../domain/types.js";
+import type {
+  CollectionKind,
+  CollectionSummary,
+  MonthlySheet,
+  JournalEntryInput,
+} from "../domain/types.js";
 import type { AccountingRepository } from "../infrastructure/accounting.repository.js";
 
 export class AccountingService {
@@ -407,6 +412,220 @@ export class AccountingService {
     });
   }
 
+  // ── Monthly Collection Batch ───────────────────────────────────────
+  async recordMonthlyCollection(input: {
+    period: string;
+    transactionDate: string;
+    entries: Array<{
+      memberId: string;
+      deposit?: string;
+      kosh?: string;
+      fine?: { amount: string; reason: string };
+      interestPayment?: { loanId: string; amount: string };
+      loanRepayment?: {
+        loanId: string;
+        principalAmount: string;
+        interestAmount: string;
+      };
+    }>;
+    createdBy: string;
+  }) {
+    const results: Array<{
+      memberId: string;
+      memberName: string;
+      transactions: string[];
+    }> = [];
+    const errors: Array<{
+      memberId: string;
+      type: string;
+      message: string;
+    }> = [];
+
+    for (const entry of input.entries) {
+      const member = await this.prisma.member.findFirst({
+        where: { id: entry.memberId, deletedAt: null },
+        select: { id: true, fullName: true },
+      });
+      if (!member) {
+        errors.push({
+          memberId: entry.memberId,
+          type: "member",
+          message: "Member not found",
+        });
+        continue;
+      }
+
+      const memberResult = {
+        memberId: member.id,
+        memberName: member.fullName,
+        transactions: [] as string[],
+      };
+
+      if (entry.deposit) {
+        try {
+          const txn = await this.recordDeposit({
+            memberId: entry.memberId,
+            amount: entry.deposit,
+            transactionDate: input.transactionDate,
+            period: input.period,
+            createdBy: input.createdBy,
+          });
+          memberResult.transactions.push(txn.id);
+        } catch (err) {
+          errors.push({
+            memberId: entry.memberId,
+            type: "deposit",
+            message: err instanceof Error ? err.message : "Failed",
+          });
+        }
+      }
+
+      if (entry.kosh) {
+        try {
+          const txn = await this.recordContribution({
+            memberId: entry.memberId,
+            amount: entry.kosh,
+            transactionDate: input.transactionDate,
+            period: input.period,
+            createdBy: input.createdBy,
+          });
+          memberResult.transactions.push(txn.id);
+        } catch (err) {
+          errors.push({
+            memberId: entry.memberId,
+            type: "contribution",
+            message: err instanceof Error ? err.message : "Failed",
+          });
+        }
+      }
+
+      if (entry.fine) {
+        try {
+          const txn = await this.imposeFine({
+            memberId: entry.memberId,
+            amount: entry.fine.amount,
+            reason: entry.fine.reason,
+            transactionDate: input.transactionDate,
+            createdBy: input.createdBy,
+          });
+          memberResult.transactions.push(txn.id);
+
+          const collectTxn = await this.collectFine({
+            memberId: entry.memberId,
+            amount: entry.fine.amount,
+            transactionDate: input.transactionDate,
+            createdBy: input.createdBy,
+          });
+          memberResult.transactions.push(collectTxn.id);
+        } catch (err) {
+          errors.push({
+            memberId: entry.memberId,
+            type: "fine",
+            message: err instanceof Error ? err.message : "Failed",
+          });
+        }
+      }
+
+      if (entry.interestPayment) {
+        try {
+          const txn = await this.collectInterest({
+            loanId: entry.interestPayment.loanId,
+            amount: entry.interestPayment.amount,
+            transactionDate: input.transactionDate,
+            createdBy: input.createdBy,
+          });
+          memberResult.transactions.push(txn.id);
+        } catch (err) {
+          errors.push({
+            memberId: entry.memberId,
+            type: "interest",
+            message: err instanceof Error ? err.message : "Failed",
+          });
+        }
+      }
+
+      if (entry.loanRepayment) {
+        try {
+          const txn = await this.recordRepayment({
+            loanId: entry.loanRepayment.loanId,
+            principalAmount: entry.loanRepayment.principalAmount,
+            interestAmount: entry.loanRepayment.interestAmount,
+            transactionDate: input.transactionDate,
+            createdBy: input.createdBy,
+          });
+          memberResult.transactions.push(txn.id);
+        } catch (err) {
+          errors.push({
+            memberId: entry.memberId,
+            type: "loan_repayment",
+            message: err instanceof Error ? err.message : "Failed",
+          });
+        }
+      }
+
+      results.push(memberResult);
+    }
+
+    return {
+      period: input.period,
+      transactionDate: input.transactionDate,
+      membersProcessed: results.length,
+      totalTransactions: results.reduce(
+        (sum, r) => sum + r.transactions.length,
+        0,
+      ),
+      members: results,
+      errors,
+    };
+  }
+
+  /**
+   * One row per active member with everything the treasurer needs to fill in
+   * a month: what is already posted, loans with the interest due, unpaid fines.
+   */
+  async getMonthlySheet(period: string): Promise<MonthlySheet> {
+    const prep = await this.repo.getCollectionPreparation(period);
+    const interestDone = new Set(prep.loanIdsWithInterest);
+
+    const members = prep.members.map((member) => {
+      const posted = (kind: "deposit" | "contribution") =>
+        prep.periodPayments.find((p) => p.memberId === member.id && p.kind === kind)
+          ?.status ?? null;
+
+      const fines = prep.fineBalances.find((f) => f.memberId === member.id);
+
+      return {
+        id: member.id,
+        memberNumber: member.memberNumber,
+        fullName: member.fullName,
+        deposit: posted("deposit"),
+        contribution: posted("contribution"),
+        outstandingFines: fines?.outstandingFines ?? "0",
+        loans: prep.loans
+          .filter((l) => l.memberId === member.id)
+          .map((l) => ({
+            id: l.loanId,
+            principalAmount: l.principalAmount,
+            interestRate: l.interestRate,
+            outstandingBalance: l.outstandingBalance,
+            expectedInterest: this.monthlyInterest(l.outstandingBalance, l.interestRate),
+            interestRecordedThisPeriod: interestDone.has(l.loanId),
+          })),
+      };
+    });
+
+    return { period, members };
+  }
+
+  /** Reducing-balance interest for one month: outstanding × (annual % ÷ 100 ÷ 12). */
+  private monthlyInterest(outstanding: string, annualRatePercent: string): string {
+    return new Decimal(outstanding)
+      .times(annualRatePercent)
+      .dividedBy(1200)
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+      .toFixed(2);
+  }
+
   // ── Reversal ──────────────────────────────────────────────────────
   async reverseTransaction(input: {
     transactionId: string;
@@ -446,6 +665,29 @@ export class AccountingService {
 
   async getAccountBalances() {
     return this.repo.getAllAccountBalances();
+  }
+
+  async getCollectionSummary(kind: CollectionKind): Promise<CollectionSummary> {
+    const source =
+      kind === "contributions"
+        ? { accountCode: ACCOUNTS.CONTRIBUTION_INCOME, referenceType: "contribution" }
+        : { accountCode: ACCOUNTS.FINE_RECEIVABLES, referenceType: "fine_collection" };
+
+    const members = await this.repo.getCollectionByMember(
+      source.accountCode,
+      source.referenceType,
+    );
+    const total = members.reduce(
+      (sum, m) => sum.plus(m.amount),
+      new Decimal(0),
+    );
+
+    return {
+      kind,
+      total: total.toString(),
+      memberCount: members.length,
+      members,
+    };
   }
 
   async getMemberDeposits(memberId: string) {

@@ -209,3 +209,34 @@ describe("Member deactivate / soft delete", () => {
     expect(again.status).toBe(404);
   });
 });
+
+describe("User detail: permissions by role", () => {
+  it("returns each assigned role with the permissions it grants", async () => {
+    // Use the admin account: the fixture users are soft-deleted above.
+    const me = await request(app)
+      .get("/api/v1/auth/me")
+      .set("Authorization", `Bearer ${adminToken}`);
+    const adminId = me.body.data.id as string;
+
+    const res = await request(app)
+      .get(`/api/v1/auth/users/${adminId}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    expect(res.status).toBe(200);
+    const { roles, rolePermissions, permissions } = res.body.data as {
+      roles: string[];
+      rolePermissions: Array<{ name: string; permissions: string[] }>;
+      permissions: string[];
+    };
+
+    expect(rolePermissions.map((r) => r.name)).toEqual(roles);
+
+    const admin = rolePermissions.find((r) => r.name === "admin");
+    expect(admin).toBeDefined();
+    expect(admin!.permissions).toContain("auth:manage_users");
+
+    // Effective permissions are the union of the per-role lists.
+    const union = new Set(rolePermissions.flatMap((r) => r.permissions));
+    expect(new Set(permissions)).toEqual(union);
+  });
+});

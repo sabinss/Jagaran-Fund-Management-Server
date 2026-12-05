@@ -22,6 +22,9 @@ import {
   memberIdSchema,
   loanIdSchema,
   memberLedgerQuerySchema,
+  collectionKindSchema,
+  monthlyCollectionSchema,
+  monthlySheetQuerySchema,
 } from "./accounting.schemas.js";
 
 export function createAccountingRouter(): Router {
@@ -84,6 +87,13 @@ export function createAccountingRouter(): Router {
   );
 
   router.post(
+    "/collections/monthly",
+    authorize(PERMISSIONS.COLLECTIONS_RECORD),
+    validate({ body: monthlyCollectionSchema }),
+    controller.monthlyCollection,
+  );
+
+  router.post(
     "/expenses",
     authorize(PERMISSIONS.COLLECTIONS_RECORD),
     validate({ body: expenseSchema }),
@@ -103,6 +113,20 @@ export function createAccountingRouter(): Router {
     authorize(PERMISSIONS.COLLECTIONS_VIEW),
     validate({ query: transactionQuerySchema }),
     controller.listTransactions,
+  );
+
+  router.get(
+    "/collections/monthly/sheet",
+    authorize(PERMISSIONS.COLLECTIONS_RECORD),
+    validate({ query: monthlySheetQuerySchema }),
+    controller.monthlySheet,
+  );
+
+  router.get(
+    "/collections/:kind",
+    authorize(PERMISSIONS.COLLECTIONS_VIEW),
+    validate({ params: collectionKindSchema }),
+    controller.collectionSummary,
   );
 
   router.get(

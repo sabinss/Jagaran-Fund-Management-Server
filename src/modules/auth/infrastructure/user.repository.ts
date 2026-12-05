@@ -62,6 +62,31 @@ export class UserRepository {
     };
   }
 
+  /** Each role the user holds, with the permissions that role grants. */
+  async findRolesWithPermissions(
+    userId: string,
+  ): Promise<Array<{ name: string; permissions: string[] }>> {
+    const userRoles = await this.prisma.userRole.findMany({
+      where: { userId },
+      orderBy: { role: { name: "asc" } },
+      include: {
+        role: {
+          include: {
+            rolePermissions: {
+              include: { permission: true },
+              orderBy: { permission: { code: "asc" } },
+            },
+          },
+        },
+      },
+    });
+
+    return userRoles.map((ur) => ({
+      name: ur.role.name,
+      permissions: ur.role.rolePermissions.map((rp) => rp.permission.code),
+    }));
+  }
+
   async findByEmailWithAuth(email: string): Promise<UserWithAuth | null> {
     const user = await this.prisma.user.findFirst({
       where: { email, deletedAt: null },

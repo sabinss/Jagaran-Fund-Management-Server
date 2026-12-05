@@ -48,6 +48,9 @@
     "typescript-eslint": "^8.32.0",
     "vitest": "^3.2.1"
   },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
   "allowScripts": {
     "@prisma/client@6.19.3": true,
     "prisma@6.19.3": true,

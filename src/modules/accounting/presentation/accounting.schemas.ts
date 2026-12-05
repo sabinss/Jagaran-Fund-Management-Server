@@ -87,3 +87,36 @@ export const loanIdSchema = z.object({
 export const memberLedgerQuerySchema = z.object({
   accountCode: z.string().optional(),
 });
+
+export const collectionKindSchema = z.object({
+  kind: z.enum(["contributions", "fines"]),
+});
+
+const memberCollectionEntry = z.object({
+  memberId: z.string().uuid(),
+  deposit: positiveAmount.optional(),
+  kosh: positiveAmount.optional(),
+  fine: z.object({
+    amount: positiveAmount,
+    reason: z.string().min(1).max(255),
+  }).optional(),
+  interestPayment: z.object({
+    loanId: z.string().uuid(),
+    amount: positiveAmount,
+  }).optional(),
+  loanRepayment: z.object({
+    loanId: z.string().uuid(),
+    principalAmount: positiveAmount,
+    interestAmount: z.string().regex(/^\d+(\.\d{1,2})?$/).default("0"),
+  }).optional(),
+});
+
+export const monthlyCollectionSchema = z.object({
+  period: periodString,
+  transactionDate: dateString,
+  entries: z.array(memberCollectionEntry).min(1).max(50),
+});
+
+export const monthlySheetQuerySchema = z.object({
+  period: periodString,
+});

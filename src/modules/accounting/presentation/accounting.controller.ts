@@ -1,5 +1,6 @@
 import type { RequestHandler } from "express";
 import { successResponse } from "../../../common/types/api-response.js";
+import type { CollectionKind } from "../domain/types.js";
 import type { AccountingService } from "../application/accounting.service.js";
 
 export class AccountingController {
@@ -101,6 +102,28 @@ export class AccountingController {
     }
   };
 
+  monthlyCollection: RequestHandler = async (req, res, next) => {
+    try {
+      const result = await this.service.recordMonthlyCollection({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(result));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  monthlySheet: RequestHandler = async (req, res, next) => {
+    try {
+      const period = req.query["period"] as string;
+      const sheet = await this.service.getMonthlySheet(period);
+      res.json(successResponse(sheet));
+    } catch (err) {
+      next(err);
+    }
+  };
+
   reverse: RequestHandler = async (req, res, next) => {
     try {
       const id = req.params["id"] as string;
@@ -147,6 +170,16 @@ export class AccountingController {
     try {
       const balances = await this.service.getAccountBalances();
       res.json(successResponse(balances));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  collectionSummary: RequestHandler = async (req, res, next) => {
+    try {
+      const kind = req.params["kind"] as CollectionKind;
+      const summary = await this.service.getCollectionSummary(kind);
+      res.json(successResponse(summary));
     } catch (err) {
       next(err);
     }

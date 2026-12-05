@@ -9,6 +9,8 @@ import { prisma } from './common/db/prisma.js';
 import { createAuthRouter } from './modules/auth/presentation/auth.routes.js';
 import { createMemberRouter } from './modules/members/presentation/member.routes.js';
 import { createAccountingRouter } from './modules/accounting/presentation/accounting.routes.js';
+import { createSettingsRouter } from './modules/settings/presentation/settings.routes.js';
+import { createMeetingRouter } from './modules/meetings/presentation/meeting.routes.js';
 
 export function createApp() {
   const app = express();
@@ -56,6 +58,8 @@ export function createApp() {
   app.use('/api/v1/auth', createAuthRouter());
   app.use('/api/v1/members', createMemberRouter());
   app.use('/api/v1/accounting', createAccountingRouter());
+  app.use('/api/v1/settings', createSettingsRouter());
+  app.use('/api/v1/meetings', createMeetingRouter());
 
   // Error handler (must be last)
   app.use(errorHandler);

@@ -127,6 +127,8 @@ model Member {
   loans                Loan[]
   relationships        MemberRelationship[] @relation("MemberRelations")
   relatedRelationships MemberRelationship[] @relation("RelatedMemberRelations")
+  attendances          MeetingAttendance[]
+  meetingCollections   MeetingCollection[]
 
   @@map("members")
 }
@@ -241,8 +243,9 @@ model Loan {
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  member         Member         @relation(fields: [memberId], references: [id])
-  journalEntries JournalEntry[]
+  member             Member              @relation(fields: [memberId], references: [id])
+  journalEntries     JournalEntry[]
+  meetingCollections MeetingCollection[]
 
   @@index([memberId])
   @@map("loans")
@@ -264,4 +267,125 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([performedBy])
   @@map("audit_logs")
+}
+
+/// Single-row table: the group's own profile. Always id = 1 (enforced by a check constraint).
+model GroupSettings {
+  id                 Int       @id @default(1)
+  name               String    @db.VarChar(120)
+  address            String?   @db.VarChar(255)
+  registrationNumber String?   @map("registration_number") @db.VarChar(60)
+  foundedOn          DateTime? @map("founded_on") @db.Date
+  defaultFineAmount  Decimal   @default(50) @map("default_fine_amount") @db.Decimal(15, 2)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("group_settings")
+}
+
+// ============================================================
+// MEETINGS
+// ============================================================
+
+enum MeetingStatus {
+  DRAFT
+  AGENDA_SET
+  ATTENDANCE_DONE
+  COLLECTING
+  REVIEW
+  APPROVED
+  PENDING
+}
+
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Meeting {
+  id              String        @id @default(uuid()) @db.Uuid
+  period          String        @unique @db.VarChar(7)
+  meetingDate     DateTime      @map("meeting_date") @db.Date
+  status          MeetingStatus @default(DRAFT)
+  approvedBy      String?       @map("approved_by") @db.Uuid
+  approvedAt      DateTime?     @map("approved_at") @db.Timestamptz
+  approvalVersion Int           @default(1) @map("approval_version")
+  createdBy       String        @map("created_by") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  agendaItems    MeetingAgendaItem[]
+  attendances    MeetingAttendance[]
+  collections    MeetingCollection[]
+  changeRequests MeetingChangeRequest[]
+
+  @@index([status])
+  @@map("meetings")
+}
+
+model MeetingAgendaItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  meetingId   String   @map("meeting_id") @db.Uuid
+  sortOrder   Int      @map("sort_order")
+  title       String   @db.VarChar(255)
+  description String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@map("meeting_agenda_items")
+}
+
+model MeetingAttendance {
+  id        String   @id @default(uuid()) @db.Uuid
+  meetingId String   @map("meeting_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  present   Boolean
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  member  Member  @relation(fields: [memberId], references: [id])
+
+  @@unique([meetingId, memberId])
+  @@map("meeting_attendances")
+}
+
+model MeetingCollection {
+  id             String   @id @default(uuid()) @db.Uuid
+  meetingId      String   @map("meeting_id") @db.Uuid
+  memberId       String   @map("member_id") @db.Uuid
+  depositAmount  Decimal  @default(0) @map("deposit_amount") @db.Decimal(15, 2)
+  koshAmount     Decimal  @default(0) @map("kosh_amount") @db.Decimal(15, 2)
+  fineAmount     Decimal  @default(0) @map("fine_amount") @db.Decimal(15, 2)
+  fineReason     String?  @map("fine_reason") @db.VarChar(255)
+  interestAmount Decimal  @default(0) @map("interest_amount") @db.Decimal(15, 2)
+  loanId         String?  @map("loan_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  member  Member  @relation(fields: [memberId], references: [id])
+  loan    Loan?   @relation(fields: [loanId], references: [id])
+
+  @@unique([meetingId, memberId])
+  @@map("meeting_collections")
+}
+
+model MeetingChangeRequest {
+  id          String              @id @default(uuid()) @db.Uuid
+  meetingId   String              @map("meeting_id") @db.Uuid
+  reason      String              @db.VarChar(500)
+  status      ChangeRequestStatus @default(PENDING)
+  requestedBy String              @map("requested_by") @db.Uuid
+  requestedAt DateTime            @default(now()) @map("requested_at") @db.Timestamptz
+  resolvedBy  String?             @map("resolved_by") @db.Uuid
+  resolvedAt  DateTime?           @map("resolved_at") @db.Timestamptz
+  resolution  String?             @db.VarChar(500)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@map("meeting_change_requests")
 }
