@@ -1,0 +1,11 @@
+member_number,first_name,last_name,email,phone,address,join_date
+1,Ram,Sharma,ram.sharma@example.com,9841012345,Kathmandu-14 Baneshwor,2023-01-15
+2,Sita,Adhikari,sita.adhikari@example.com,9842023456,Lalitpur-10 Jawalakhel,2023-01-15
+3,Hari,Thapa,hari.thapa@example.com,9843034567,Bhaktapur-6 Suryabinayak,2023-01-15
+4,Gita,Karki,gita.karki@example.com,9844045678,Kathmandu-32 Koteshwor,2023-01-15
+5,Bishal,Gurung,bishal.gurung@example.com,9845056789,Kathmandu-7 Chabahil,2023-02-01
+6,Anita,Rai,anita.rai@example.com,9846067890,Lalitpur-5 Pulchowk,2023-02-01
+7,Prakash,Tamang,prakash.tamang@example.com,9847078901,Kathmandu-16 Naxal,2023-02-01
+8,Sunita,Magar,sunita.magar@example.com,9848089012,Bhaktapur-9 Lokanthali,2023-03-01
+9,Dipak,Shrestha,dipak.shrestha@example.com,9849090123,Kathmandu-29 Kalanki,2023-03-01
+10,Kamala,Basnet,kamala.basnet@example.com,9850001234,Lalitpur-22 Godawari,2023-03-01

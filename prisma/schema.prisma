@@ -1,0 +1,267 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// AUTH & USERS
+// ============================================================
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+}
+
+model User {
+  id                  String     @id @default(uuid()) @db.Uuid
+  name                String     @db.VarChar(50)
+  email               String     @unique @db.VarChar(255)
+  status              UserStatus @default(PENDING)
+  passwordHash        String?    @map("password_hash")
+  activationTokenHash String?    @map("activation_token_hash")
+  activationExpiresAt DateTime?  @map("activation_expires_at") @db.Timestamptz
+  deletedAt           DateTime?  @map("deleted_at") @db.Timestamptz
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  userRoles UserRole[]
+  sessions  Session[]
+  member    Member?
+
+  @@index([activationTokenHash])
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique @db.VarChar(50)
+  description String?  @db.VarChar(255)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  userId String @map("user_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(100)
+  module      String   @db.VarChar(50)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Session {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  refreshTokenHash String  @map("refresh_token_hash")
+  expiresAt       DateTime @map("expires_at") @db.Timestamptz
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// ============================================================
+// MEMBERS
+// ============================================================
+
+enum MemberStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+model Member {
+  id           String       @id @default(uuid()) @db.Uuid
+  memberNumber Int          @unique @map("member_number")
+  fullName     String       @map("full_name") @db.VarChar(100)
+  phone        String?      @db.VarChar(20)
+  address      String?      @db.VarChar(255)
+  joinDate     DateTime     @map("join_date") @db.Date
+  status       MemberStatus @default(ACTIVE)
+  userId       String?      @unique @map("user_id") @db.Uuid
+  deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  journalEntries       JournalEntry[]
+  loans                Loan[]
+  relationships        MemberRelationship[] @relation("MemberRelations")
+  relatedRelationships MemberRelationship[] @relation("RelatedMemberRelations")
+
+  @@map("members")
+}
+
+model MemberRelationship {
+  id              String @id @default(uuid()) @db.Uuid
+  memberId        String @map("member_id") @db.Uuid
+  relatedMemberId String @map("related_member_id") @db.Uuid
+  relationship    String @db.VarChar(20)
+
+  member        Member @relation("MemberRelations", fields: [memberId], references: [id], onDelete: Cascade)
+  relatedMember Member @relation("RelatedMemberRelations", fields: [relatedMemberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, relatedMemberId])
+  @@map("member_relationships")
+}
+
+// ============================================================
+// ACCOUNTING
+// ============================================================
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  INCOME
+  EXPENSE
+  EQUITY
+}
+
+model Account {
+  id        String      @id @default(uuid()) @db.Uuid
+  code      String      @unique @db.VarChar(10)
+  name      String      @db.VarChar(100)
+  type      AccountType
+  isSystem  Boolean     @default(true) @map("is_system")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  entries JournalEntry[]
+
+  @@map("accounts")
+}
+
+enum TransactionStatus {
+  POSTED
+  REVERSED
+}
+
+model Transaction {
+  id              String            @id @default(uuid()) @db.Uuid
+  transactionDate DateTime          @map("transaction_date") @db.Date
+  description     String            @db.VarChar(500)
+  referenceType   String?           @map("reference_type") @db.VarChar(50)
+  referenceId     String?           @map("reference_id") @db.Uuid
+  status          TransactionStatus @default(POSTED)
+  reversalOfId    String?           @unique @map("reversal_of_id") @db.Uuid
+  idempotencyKey  String            @unique @map("idempotency_key") @db.VarChar(255)
+  createdBy       String            @map("created_by") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  reversalOf Transaction?  @relation("Reversal", fields: [reversalOfId], references: [id])
+  reversedBy Transaction?  @relation("Reversal")
+  entries    JournalEntry[]
+
+  @@index([referenceType, referenceId])
+  @@index([transactionDate])
+  @@map("transactions")
+}
+
+model JournalEntry {
+  id            String  @id @default(uuid()) @db.Uuid
+  transactionId String  @map("transaction_id") @db.Uuid
+  accountId     String  @map("account_id") @db.Uuid
+  debitAmount   Decimal @default(0) @map("debit_amount") @db.Decimal(15, 2)
+  creditAmount  Decimal @default(0) @map("credit_amount") @db.Decimal(15, 2)
+  memberId      String? @map("member_id") @db.Uuid
+  loanId        String? @map("loan_id") @db.Uuid
+
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+  account     Account     @relation(fields: [accountId], references: [id])
+  member      Member?     @relation(fields: [memberId], references: [id])
+  loan        Loan?       @relation(fields: [loanId], references: [id])
+
+  @@index([accountId])
+  @@index([memberId])
+  @@index([loanId])
+  @@index([transactionId])
+  @@map("journal_entries")
+}
+
+// ============================================================
+// LOANS
+// ============================================================
+
+enum LoanStatus {
+  PENDING
+  APPROVED
+  DISBURSED
+  REPAID
+  DEFAULTED
+}
+
+model Loan {
+  id               String     @id @default(uuid()) @db.Uuid
+  memberId         String     @map("member_id") @db.Uuid
+  principalAmount  Decimal    @map("principal_amount") @db.Decimal(15, 2)
+  interestRate     Decimal    @map("interest_rate") @db.Decimal(5, 2)
+  status           LoanStatus @default(PENDING)
+  purpose          String?    @db.VarChar(255)
+  disbursementDate DateTime?  @map("disbursement_date") @db.Date
+  approvedBy       String?    @map("approved_by") @db.Uuid
+  approvedAt       DateTime?  @map("approved_at") @db.Timestamptz
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  member         Member         @relation(fields: [memberId], references: [id])
+  journalEntries JournalEntry[]
+
+  @@index([memberId])
+  @@map("loans")
+}
+
+// ============================================================
+// AUDIT LOG
+// ============================================================
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  entityType  String   @map("entity_type") @db.VarChar(50)
+  entityId    String   @map("entity_id") @db.Uuid
+  action      String   @db.VarChar(50)
+  changes     Json?
+  performedBy String   @map("performed_by") @db.Uuid
+  performedAt DateTime @default(now()) @map("performed_at") @db.Timestamptz
+
+  @@index([entityType, entityId])
+  @@index([performedBy])
+  @@map("audit_logs")
+}

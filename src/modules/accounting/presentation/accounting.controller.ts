@@ -1,0 +1,198 @@
+import type { RequestHandler } from "express";
+import { successResponse } from "../../../common/types/api-response.js";
+import type { AccountingService } from "../application/accounting.service.js";
+
+export class AccountingController {
+  constructor(private readonly service: AccountingService) {}
+
+  deposit: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.recordDeposit({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  contribution: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.recordContribution({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  disburseLoan: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.disburseLoan({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  repayment: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.recordRepayment({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  collectInterest: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.collectInterest({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  imposeFine: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.imposeFine({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  collectFine: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.collectFine({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  expense: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.recordExpense({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  reverse: RequestHandler = async (req, res, next) => {
+    try {
+      const id = req.params["id"] as string;
+      const txn = await this.service.reverseTransaction({
+        transactionId: id,
+        reason: req.body.reason,
+        performedBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  getTransaction: RequestHandler = async (req, res, next) => {
+    try {
+      const id = req.params["id"] as string;
+      const txn = await this.service.getTransaction(id);
+      res.json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  listTransactions: RequestHandler = async (req, res, next) => {
+    try {
+      const result = await this.service.listTransactions(
+        req.parsedQuery as never,
+      );
+      res.json(
+        successResponse(result.data, {
+          page: result.page,
+          limit: result.limit,
+          total: result.total,
+          totalPages: result.totalPages,
+        }),
+      );
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  accountBalances: RequestHandler = async (_req, res, next) => {
+    try {
+      const balances = await this.service.getAccountBalances();
+      res.json(successResponse(balances));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  trialBalance: RequestHandler = async (_req, res, next) => {
+    try {
+      const trial = await this.service.getTrialBalance();
+      res.json(successResponse(trial));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  memberDeposits: RequestHandler = async (req, res, next) => {
+    try {
+      const memberId = req.params["memberId"] as string;
+      const balance = await this.service.getMemberDeposits(memberId);
+      res.json(successResponse({ memberId, depositBalance: balance }));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  memberLedger: RequestHandler = async (req, res, next) => {
+    try {
+      const memberId = req.params["memberId"] as string;
+      const accountCode = (req.parsedQuery as { accountCode?: string })
+        ?.accountCode;
+      const entries = await this.service.getMemberLedger(
+        memberId,
+        accountCode,
+      );
+      res.json(successResponse(entries));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  loanBalance: RequestHandler = async (req, res, next) => {
+    try {
+      const loanId = req.params["loanId"] as string;
+      const balance = await this.service.getLoanBalance(loanId);
+      res.json(successResponse({ loanId, outstandingBalance: balance }));
+    } catch (err) {
+      next(err);
+    }
+  };
+}

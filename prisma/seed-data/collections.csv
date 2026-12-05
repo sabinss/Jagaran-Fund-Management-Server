@@ -1,0 +1,11 @@
+member_number,member_name,kosh_contribution,total_monthly_deposit,fine,loan_amount,loan_taken_date,total_interest_paid
+1,Ram Sharma,1000.00,2500.00,0.00,50000.00,2023-06-15,4500.00
+2,Sita Adhikari,1000.00,2000.00,0.00,0.00,,0.00
+3,Hari Thapa,1000.00,2500.00,200.00,30000.00,2023-09-01,2100.00
+4,Gita Karki,1000.00,1500.00,0.00,0.00,,0.00
+5,Bishal Gurung,1000.00,3000.00,0.00,75000.00,2024-01-10,5250.00
+6,Anita Rai,1000.00,2000.00,100.00,0.00,,0.00
+7,Prakash Tamang,1000.00,2500.00,0.00,0.00,,0.00
+8,Sunita Magar,1000.00,1500.00,0.00,0.00,,0.00
+9,Dipak Shrestha,1000.00,2000.00,300.00,40000.00,2024-03-20,2000.00
+10,Kamala Basnet,1000.00,2000.00,0.00,0.00,,0.00
