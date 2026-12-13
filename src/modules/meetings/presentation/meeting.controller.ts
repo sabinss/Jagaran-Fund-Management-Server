@@ -1,5 +1,7 @@
 import type { RequestHandler } from "express";
 import { successResponse } from "../../../common/types/api-response.js";
+import { ForbiddenError } from "../../../common/errors/app-error.js";
+import { PERMISSIONS } from "../../../common/permissions.js";
 import type { MeetingService } from "../application/meeting.service.js";
 
 export class MeetingController {
@@ -29,9 +31,29 @@ export class MeetingController {
 
   list: RequestHandler = async (req, res, next) => {
     try {
-      const { page, limit } = req.parsedQuery as { page: number; limit: number };
-      const result = await this.service.listMeetings(page, limit);
+      const { page, limit, deleted } = req.parsedQuery as {
+        page: number;
+        limit: number;
+        deleted: boolean;
+      };
+      if (deleted && !req.user!.permissions.includes(PERMISSIONS.MEETINGS_DELETE)) {
+        throw new ForbiddenError("Not allowed to view deleted meetings");
+      }
+      const result = await this.service.listMeetings(page, limit, deleted);
       res.json(successResponse(result));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  remove: RequestHandler = async (req, res, next) => {
+    try {
+      await this.service.deleteMeeting(
+        req.params["id"] as string,
+        req.body.reason,
+        req.user!.id,
+      );
+      res.status(204).send();
     } catch (err) {
       next(err);
     }
@@ -80,6 +102,18 @@ export class MeetingController {
   finalizeAgenda: RequestHandler = async (req, res, next) => {
     try {
       const meeting = await this.service.finalizeAgenda(req.params["id"] as string);
+      res.json(successResponse(meeting));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  assignAgenda: RequestHandler = async (req, res, next) => {
+    try {
+      const meeting = await this.service.assignAgenda(
+        req.params["id"] as string,
+        req.body.memberId,
+      );
       res.json(successResponse(meeting));
     } catch (err) {
       next(err);
@@ -136,6 +170,15 @@ export class MeetingController {
     try {
       const collections = await this.service.getCollections(req.params["id"] as string);
       res.json(successResponse(collections));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  getActiveLoans: RequestHandler = async (req, res, next) => {
+    try {
+      const loans = await this.service.getActiveLoans(req.params["id"] as string);
+      res.json(successResponse(loans));
     } catch (err) {
       next(err);
     }

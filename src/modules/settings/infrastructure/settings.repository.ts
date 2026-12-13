@@ -14,6 +14,9 @@ export interface GroupSettingsRecord {
   registrationNumber: string | null;
   foundedOn: Date | null;
   defaultFineAmount: import("@prisma/client/runtime/library").Decimal;
+  defaultDepositAmount: import("@prisma/client/runtime/library").Decimal;
+  defaultKoshAmount: import("@prisma/client/runtime/library").Decimal;
+  defaultInterestRate: import("@prisma/client/runtime/library").Decimal;
   updatedAt: Date;
 }
 
@@ -23,6 +26,9 @@ export interface GroupSettingsUpdate {
   registrationNumber?: string | null;
   foundedOn?: Date | null;
   defaultFineAmount?: number;
+  defaultDepositAmount?: number;
+  defaultKoshAmount?: number;
+  defaultInterestRate?: number;
 }
 
 export interface RoleWithPermissions {

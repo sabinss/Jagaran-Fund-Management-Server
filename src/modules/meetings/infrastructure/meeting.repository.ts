@@ -1,7 +1,9 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
-import type { MeetingStatus, ChangeRequestStatus } from "../domain/types.js";
+import { Decimal } from "@prisma/client/runtime/library";
+import type { MeetingStatus, ChangeRequestStatus, PaymentMethod } from "../domain/types.js";
 
 const MEETING_INCLUDE = {
+  agendaAssignee: { select: { fullName: true } },
   agendaItems: { orderBy: { sortOrder: "asc" as const } },
   attendances: {
     include: { member: { select: { memberNumber: true, fullName: true } } },
@@ -26,41 +28,94 @@ export class MeetingRepository {
     });
   }
 
+  /** Deleted meetings are invisible everywhere except the admin "deleted" list. */
   async findById(id: string) {
-    return this.prisma.meeting.findUnique({
-      where: { id },
+    return this.prisma.meeting.findFirst({
+      where: { id, deletedAt: null },
       include: MEETING_INCLUDE,
     });
   }
 
   async findByPeriod(period: string) {
-    return this.prisma.meeting.findUnique({
-      where: { period },
+    return this.prisma.meeting.findFirst({
+      where: { period, deletedAt: null },
       include: MEETING_INCLUDE,
     });
   }
 
-  async list(page: number, limit: number) {
+  /** @param deleted true lists only soft-deleted meetings, false only live ones. */
+  async list(page: number, limit: number, deleted = false) {
+    const where = deleted ? { deletedAt: { not: null } } : { deletedAt: null };
     const [data, total] = await Promise.all([
       this.prisma.meeting.findMany({
-        orderBy: { period: "desc" },
+        where,
+        orderBy: deleted ? { deletedAt: "desc" } : { period: "desc" },
         skip: (page - 1) * limit,
         take: limit,
         include: {
           _count: { select: { agendaItems: true } },
           attendances: { select: { present: true } },
+          agendaAssignee: { select: { fullName: true } },
         },
       }),
-      this.prisma.meeting.count(),
+      this.prisma.meeting.count({ where }),
     ]);
 
     return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
+  }
+
+  async getUserNames(ids: string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    return new Map(users.map((u) => [u.id, u.name]));
+  }
+
+  /**
+   * Soft delete. The row stays (with who, when and why) and the same
+   * transaction writes the audit entry, so neither can exist without the other.
+   */
+  async softDelete(
+    meeting: { id: string; period: string; meetingDate: Date; status: string },
+    reason: string,
+    deletedBy: string,
+  ): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.meeting.update({
+        where: { id: meeting.id, deletedAt: null },
+        data: { deletedAt: new Date(), deletedBy, deleteReason: reason },
+      }),
+      this.prisma.auditLog.create({
+        data: {
+          entityType: "meeting",
+          entityId: meeting.id,
+          action: "SOFT_DELETE",
+          changes: {
+            reason,
+            period: meeting.period,
+            meetingDate: meeting.meetingDate.toISOString().slice(0, 10),
+            statusAtDeletion: meeting.status,
+          },
+          performedBy: deletedBy,
+        },
+      }),
+    ]);
   }
 
   async updateStatus(id: string, status: MeetingStatus) {
     return this.prisma.meeting.update({
       where: { id },
       data: { status },
+      include: MEETING_INCLUDE,
+    });
+  }
+
+  async updateAssignee(id: string, agendaAssigneeId: string | null) {
+    return this.prisma.meeting.update({
+      where: { id },
+      data: { agendaAssigneeId },
       include: MEETING_INCLUDE,
     });
   }
@@ -106,12 +161,16 @@ export class MeetingRepository {
     meetingId: string,
     rows: Array<{
       memberId: string;
+      /** Omit to leave an existing row's method untouched (e.g. auto-fines). */
+      paymentMethod?: PaymentMethod;
       depositAmount?: number;
       koshAmount?: number;
       fineAmount?: number;
       fineReason?: string | null;
       interestAmount?: number;
+      principalAmount?: number;
       loanId?: string | null;
+      remarks?: string | null;
     }>,
   ) {
     await this.prisma.$transaction(
@@ -119,22 +178,28 @@ export class MeetingRepository {
         this.prisma.meetingCollection.upsert({
           where: { meetingId_memberId: { meetingId, memberId: r.memberId } },
           update: {
+            paymentMethod: r.paymentMethod,
             depositAmount: r.depositAmount ?? 0,
             koshAmount: r.koshAmount ?? 0,
             fineAmount: r.fineAmount ?? 0,
             fineReason: r.fineReason ?? null,
             interestAmount: r.interestAmount ?? 0,
+            principalAmount: r.principalAmount ?? 0,
             loanId: r.loanId ?? null,
+            remarks: r.remarks ?? null,
           },
           create: {
             meetingId,
             memberId: r.memberId,
+            paymentMethod: r.paymentMethod ?? "CASH",
             depositAmount: r.depositAmount ?? 0,
             koshAmount: r.koshAmount ?? 0,
             fineAmount: r.fineAmount ?? 0,
             fineReason: r.fineReason ?? null,
             interestAmount: r.interestAmount ?? 0,
+            principalAmount: r.principalAmount ?? 0,
             loanId: r.loanId ?? null,
+            remarks: r.remarks ?? null,
           },
         }),
       ),
@@ -155,6 +220,41 @@ export class MeetingRepository {
       select: { id: true, memberNumber: true, fullName: true },
       orderBy: { memberNumber: "asc" },
     });
+  }
+
+  async getActiveLoansForMembers(memberIds: string[]) {
+    const loans = await this.prisma.loan.findMany({
+      where: {
+        memberId: { in: memberIds },
+        status: "DISBURSED",
+      },
+      select: {
+        id: true,
+        memberId: true,
+        principalAmount: true,
+        interestRate: true,
+        disbursementDate: true,
+      },
+    });
+
+    const loanIds = loans.map((l) => l.id);
+    const repayments = await this.prisma.meetingCollection.groupBy({
+      by: ["loanId"],
+      where: {
+        loanId: { in: loanIds },
+        meeting: { status: "APPROVED" },
+      },
+      _sum: { principalAmount: true },
+    });
+
+    const repaidMap = new Map(
+      repayments.map((r) => [r.loanId, r._sum.principalAmount]),
+    );
+
+    return loans.map((l) => ({
+      ...l,
+      repaidPrincipal: repaidMap.get(l.id) ?? new Decimal(0),
+    }));
   }
 
   async getDefaultFineAmount(): Promise<string> {

@@ -96,6 +96,7 @@ export class AccountingService {
         },
         {
           accountCode: ACCOUNTS.CONTRIBUTION_INCOME,
+          memberId: input.memberId,
           debitAmount: "0",
           creditAmount: input.amount,
         },
@@ -212,6 +213,8 @@ export class AccountingService {
         accountCode: ACCOUNTS.INTEREST_INCOME,
         debitAmount: "0",
         creditAmount: input.interestAmount,
+        memberId: loan.memberId,
+        loanId: input.loanId,
       });
     }
 
@@ -274,6 +277,8 @@ export class AccountingService {
           accountCode: ACCOUNTS.INTEREST_INCOME,
           debitAmount: "0",
           creditAmount: input.amount,
+          memberId: loan.memberId,
+          loanId: input.loanId,
         },
       ],
     });
@@ -318,6 +323,7 @@ export class AccountingService {
           accountCode: ACCOUNTS.FINE_INCOME,
           debitAmount: "0",
           creditAmount: input.amount,
+          memberId: input.memberId,
         },
       ],
     });
@@ -586,6 +592,9 @@ export class AccountingService {
   async getMonthlySheet(period: string): Promise<MonthlySheet> {
     const prep = await this.repo.getCollectionPreparation(period);
     const interestDone = new Set(prep.loanIdsWithInterest);
+    const remarkByMember = new Map(
+      (await this.repo.getRemarksForPeriod(period)).map((r) => [r.memberId, r.remarks]),
+    );
 
     const members = prep.members.map((member) => {
       const posted = (kind: "deposit" | "contribution") =>
@@ -601,6 +610,7 @@ export class AccountingService {
         deposit: posted("deposit"),
         contribution: posted("contribution"),
         outstandingFines: fines?.outstandingFines ?? "0",
+        remarks: remarkByMember.get(member.id) ?? "",
         loans: prep.loans
           .filter((l) => l.memberId === member.id)
           .map((l) => ({
@@ -617,6 +627,24 @@ export class AccountingService {
     return { period, members };
   }
 
+  /** Save (or clear, with an empty string) the treasurer's note for one member and month. */
+  async saveMonthlyRemark(input: {
+    memberId: string;
+    period: string;
+    remarks: string;
+    performedBy: string;
+  }) {
+    const member = await this.prisma.member.findFirst({
+      where: { id: input.memberId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!member) throw new NotFoundError("Member not found");
+
+    const remarks = input.remarks.trim();
+    await this.repo.saveRemark({ ...input, remarks });
+    return { memberId: input.memberId, period: input.period, remarks };
+  }
+
   /** Reducing-balance interest for one month: outstanding × (annual % ÷ 100 ÷ 12). */
   private monthlyInterest(outstanding: string, annualRatePercent: string): string {
     return new Decimal(outstanding)
@@ -624,6 +652,45 @@ export class AccountingService {
       .dividedBy(1200)
       .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
       .toFixed(2);
+  }
+
+  // ── Bank Interest ──────────────────────────────────────────────────
+  async recordBankInterest(input: {
+    amount: string;
+    transactionDate: string;
+    description?: string;
+    reference?: string;
+    sequence?: number;
+    createdBy: string;
+  }) {
+    this.validatePositiveAmount(input.amount);
+
+    const seq = input.sequence ?? 1;
+    const idempotencyKey = `BANK_INTEREST:${input.transactionDate}:${seq}`;
+    await this.checkIdempotency(idempotencyKey);
+
+    const desc = input.description || "Bank interest credited";
+    const refNote = input.reference ? ` (Ref: ${input.reference})` : "";
+
+    return this.repo.postTransaction({
+      transactionDate: input.transactionDate,
+      description: `${desc}${refNote}`,
+      referenceType: "bank_interest",
+      idempotencyKey,
+      createdBy: input.createdBy,
+      entries: [
+        {
+          accountCode: ACCOUNTS.BANK_ACCOUNT,
+          debitAmount: input.amount,
+          creditAmount: "0",
+        },
+        {
+          accountCode: ACCOUNTS.BANK_INTEREST_INCOME,
+          debitAmount: "0",
+          creditAmount: input.amount,
+        },
+      ],
+    });
   }
 
   // ── Reversal ──────────────────────────────────────────────────────
@@ -670,12 +737,18 @@ export class AccountingService {
   async getCollectionSummary(kind: CollectionKind): Promise<CollectionSummary> {
     const source =
       kind === "contributions"
-        ? { accountCode: ACCOUNTS.CONTRIBUTION_INCOME, referenceType: "contribution" }
-        : { accountCode: ACCOUNTS.FINE_RECEIVABLES, referenceType: "fine_collection" };
+        ? {
+            accountCode: ACCOUNTS.CONTRIBUTION_INCOME,
+            referenceTypes: ["contribution", "meeting_kosh", "OPENING_BALANCE"],
+          }
+        : {
+            accountCode: ACCOUNTS.FINE_RECEIVABLES,
+            referenceTypes: ["fine_collection", "meeting_fine_collect"],
+          };
 
     const members = await this.repo.getCollectionByMember(
       source.accountCode,
-      source.referenceType,
+      source.referenceTypes,
     );
     const total = members.reduce(
       (sum, m) => sum.plus(m.amount),
@@ -708,6 +781,49 @@ export class AccountingService {
 
   async getTrialBalance() {
     return this.repo.getTrialBalance();
+  }
+
+  async getSavingsReport() {
+    return this.repo.getSavingsReport();
+  }
+
+  async getDetailedTrialBalance(filters?: { startDate?: string; endDate?: string }) {
+    return this.repo.getDetailedTrialBalance(filters);
+  }
+
+  async listJournalEntries(filters: {
+    memberId?: string;
+    accountCode?: string;
+    startDate?: string;
+    endDate?: string;
+    referenceType?: string;
+    status?: "POSTED" | "REVERSED";
+    page: number;
+    limit: number;
+  }) {
+    return this.repo.findJournalTransactions(filters);
+  }
+
+  async getLoanLedger(filters: {
+    memberId?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    return this.repo.getLoanLedger(filters);
+  }
+
+  async getMemberStatement(memberId: string) {
+    await this.ensureMemberExists(memberId);
+    return this.repo.getMemberStatement(memberId);
+  }
+
+  async getGeneralLedger(filters: {
+    accountCode?: string;
+    startDate?: string;
+    endDate?: string;
+    memberId?: string;
+  }) {
+    return this.repo.getGeneralLedger(filters);
   }
 
   // ── Helpers ───────────────────────────────────────────────────────

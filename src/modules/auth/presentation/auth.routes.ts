@@ -2,7 +2,7 @@ import { Router } from "express";
 import { prisma } from "../../../common/db/prisma.js";
 import { validate } from "../../../common/middleware/validate.js";
 import { authenticate } from "../../../common/middleware/authenticate.js";
-import { authorize } from "../../../common/middleware/authorize.js";
+import { authorize, authorizeAny } from "../../../common/middleware/authorize.js";
 import { PERMISSIONS } from "../../../common/permissions.js";
 import { SessionRepository } from "../infrastructure/session.repository.js";
 import { UserRepository } from "../infrastructure/user.repository.js";
@@ -70,6 +70,14 @@ export function createAuthRouter(): Router {
     authorize(PERMISSIONS.AUTH_MANAGE_USERS),
     validate({ params: userIdSchema }),
     controller.resendInvitation,
+  );
+
+  router.post(
+    "/users/:id/invitation-link",
+    authenticate,
+    authorizeAny(PERMISSIONS.AUTH_MANAGE_USERS, PERMISSIONS.MEMBERS_UPDATE),
+    validate({ params: userIdSchema }),
+    controller.generateInvitationLink,
   );
 
   router.patch(

@@ -12,6 +12,10 @@ export const meetingIdSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const assignAgendaSchema = z.object({
+  memberId: z.string().uuid(),
+});
+
 export const addAgendaItemSchema = z.object({
   title: z.string().trim().min(1).max(255),
   description: z.string().trim().max(2000).nullable().optional(),
@@ -39,12 +43,16 @@ export const attendanceSchema = z.object({
 
 const collectionEntry = z.object({
   memberId: z.string().uuid(),
+  paymentMethod: z.enum(["CASH", "ONLINE"]).default("CASH"),
   deposit: z.number().min(0).optional(),
   kosh: z.number().min(0).optional(),
   fine: z.number().min(0).optional(),
   fineReason: z.string().max(255).optional(),
   interest: z.number().min(0).optional(),
+  principal: z.number().min(0).optional(),
   loanId: z.string().uuid().optional(),
+  // Free-text note. Empty or missing clears it. Trimmed in the service.
+  remarks: z.string().max(500, "Keep remarks under 500 characters").optional(),
 });
 
 export const collectionsSchema = z.object({
@@ -67,4 +75,14 @@ export const rejectChangeRequestSchema = z.object({
 export const meetingListQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(50).default(10),
+  /** "true" lists soft-deleted meetings instead (needs meetings:delete). */
+  deleted: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+});
+
+export const deleteMeetingSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Please give a reason (at least 5 characters)")
+    .max(500, "Keep the reason under 500 characters"),
 });

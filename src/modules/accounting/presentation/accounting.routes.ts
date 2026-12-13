@@ -13,6 +13,7 @@ import {
   disburseLoanSchema,
   repaymentSchema,
   interestSchema,
+  bankInterestSchema,
   fineSchema,
   collectFineSchema,
   expenseSchema,
@@ -25,6 +26,11 @@ import {
   collectionKindSchema,
   monthlyCollectionSchema,
   monthlySheetQuerySchema,
+  monthlyRemarkSchema,
+  journalEntriesQuerySchema,
+  loanLedgerQuerySchema,
+  detailedTrialBalanceQuerySchema,
+  generalLedgerQuerySchema,
 } from "./accounting.schemas.js";
 
 export function createAccountingRouter(): Router {
@@ -101,6 +107,13 @@ export function createAccountingRouter(): Router {
   );
 
   router.post(
+    "/bank-interest",
+    authorize(PERMISSIONS.COLLECTIONS_RECORD),
+    validate({ body: bankInterestSchema }),
+    controller.bankInterest,
+  );
+
+  router.post(
     "/transactions/:id/reverse",
     authorize(PERMISSIONS.COLLECTIONS_APPROVE),
     validate({ params: transactionIdSchema, body: reversalSchema }),
@@ -113,6 +126,13 @@ export function createAccountingRouter(): Router {
     authorize(PERMISSIONS.COLLECTIONS_VIEW),
     validate({ query: transactionQuerySchema }),
     controller.listTransactions,
+  );
+
+  router.put(
+    "/collections/monthly/remarks",
+    authorize(PERMISSIONS.COLLECTIONS_RECORD),
+    validate({ body: monthlyRemarkSchema }),
+    controller.monthlyRemark,
   );
 
   router.get(
@@ -163,10 +183,51 @@ export function createAccountingRouter(): Router {
   );
 
   router.get(
+    "/members/:memberId/statement",
+    authorize(PERMISSIONS.COLLECTIONS_VIEW),
+    validate({ params: memberIdSchema }),
+    controller.memberStatement,
+  );
+
+  router.get(
+    "/general-ledger",
+    authorize(PERMISSIONS.REPORTS_VIEW),
+    validate({ query: generalLedgerQuerySchema }),
+    controller.generalLedger,
+  );
+
+  router.get(
     "/loans/:loanId/balance",
     authorize(PERMISSIONS.LOANS_VIEW),
     validate({ params: loanIdSchema }),
     controller.loanBalance,
+  );
+
+  router.get(
+    "/journal-entries",
+    authorize(PERMISSIONS.COLLECTIONS_VIEW),
+    validate({ query: journalEntriesQuerySchema }),
+    controller.listJournalEntries,
+  );
+
+  router.get(
+    "/loan-ledger",
+    authorize(PERMISSIONS.LOANS_VIEW),
+    validate({ query: loanLedgerQuerySchema }),
+    controller.loanLedger,
+  );
+
+  router.get(
+    "/savings-report",
+    authorize(PERMISSIONS.REPORTS_VIEW),
+    controller.savingsReport,
+  );
+
+  router.get(
+    "/trial-balance/detailed",
+    authorize(PERMISSIONS.REPORTS_VIEW),
+    validate({ query: detailedTrialBalanceQuerySchema }),
+    controller.detailedTrialBalance,
   );
 
   return router;

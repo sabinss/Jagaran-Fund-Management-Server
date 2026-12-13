@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { config } from './config/index.js';
 import { logger } from './config/logger.js';
 import { prisma } from './common/db/prisma.js';
+import { startScheduler } from './jobs/scheduler.js';
 
 async function main() {
   const app = createApp();
@@ -14,6 +15,8 @@ async function main() {
     logger.error('Failed to connect to database', { error: err });
     process.exit(1);
   }
+
+  startScheduler();
 
   app.listen(config.port, () => {
     logger.info(`Server running on http://localhost:${config.port}`);

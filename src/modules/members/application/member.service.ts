@@ -5,6 +5,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../../common/errors/app-error.js";
+import { generateMemberCode } from "../domain/member-code.js";
 import type {
   MemberRepository,
   MemberFilters,
@@ -52,12 +53,18 @@ export class MemberService {
 
     return this.memberRepo.create({
       memberNumber,
+      memberCode: generateMemberCode(data.fullName, memberNumber),
       fullName: data.fullName,
       phone: data.phone,
       address: data.address,
       joinDate: new Date(data.joinDate),
       userId: data.userId,
     });
+  }
+
+  async nextNumber() {
+    const memberNumber = await this.memberRepo.nextMemberNumber();
+    return { memberNumber };
   }
 
   async update(
@@ -204,6 +211,7 @@ export class MemberService {
   ) {
     const parsed = rows.map((r) => ({
       memberNumber: r.memberNumber,
+      memberCode: generateMemberCode(r.fullName, r.memberNumber),
       fullName: r.fullName,
       phone: r.phone,
       address: r.address,

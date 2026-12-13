@@ -134,6 +134,7 @@ export class AuthController {
           id: result.id,
           name: result.name,
           email: result.email,
+          activationUrl,
         }),
       );
     } catch (err) {
@@ -170,6 +171,30 @@ export class AuthController {
       }
 
       res.json(successResponse({ message: "Invitation sent" }));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  /**
+   * Generate a fresh, copyable activation link for a PENDING user without
+   * requiring email delivery to succeed. Accessible to Admin & President.
+   */
+  generateInvitationLink: RequestHandler = async (req, res, next) => {
+    try {
+      const id = req.params["id"] as string;
+      const result = await this.userService.resendInvitation(id, req.user!.id);
+      const activationUrl = `${config.client.url}/activate?token=${result.activationToken}`;
+
+      res.json(
+        successResponse({
+          userId: result.id,
+          name: result.name,
+          email: result.email,
+          activationUrl,
+          expiresInDays: 7,
+        }),
+      );
     } catch (err) {
       next(err);
     }

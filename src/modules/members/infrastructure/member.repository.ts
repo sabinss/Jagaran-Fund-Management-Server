@@ -21,6 +21,7 @@ export interface RelationshipInfo {
 export interface MemberWithUser {
   id: string;
   memberNumber: number;
+  memberCode: string | null;
   fullName: string;
   phone: string | null;
   address: string | null;
@@ -29,8 +30,36 @@ export interface MemberWithUser {
   userId: string | null;
   createdAt: Date;
   updatedAt: Date;
-  user: { id: string; name: string; email: string } | null;
+  user: { id: string; name: string; email: string; status?: string } | null;
   relationships?: RelationshipInfo[];
+}
+
+/** A list row: the member plus the roles of its linked account. */
+export interface MemberListItem extends MemberWithUser {
+  /** Role names of the linked account. Empty when unlinked or the account is inactive or deleted. */
+  accountRoles: string[];
+}
+
+type MemberListRow = Member & {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    status: string;
+    deletedAt: Date | null;
+    userRoles: Array<{ role: { name: string } }>;
+  } | null;
+};
+
+/** Strips account internals and reduces roles to names for the list. */
+export function toMemberListItem(row: MemberListRow): MemberListItem {
+  const { user, ...member } = row;
+  const accountIsActive = user !== null && user.status === "ACTIVE" && user.deletedAt === null;
+  return {
+    ...member,
+    user: user ? { id: user.id, name: user.name, email: user.email } : null,
+    accountRoles: accountIsActive ? user.userRoles.map((ur) => ur.role.name) : [],
+  };
 }
 
 export interface PaginatedResult<T> {
@@ -44,7 +73,7 @@ export interface PaginatedResult<T> {
 export class MemberRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async findAll(filters: MemberFilters): Promise<PaginatedResult<MemberWithUser>> {
+  async findAll(filters: MemberFilters): Promise<PaginatedResult<MemberListItem>> {
     const where: Prisma.MemberWhereInput = { deletedAt: null };
 
     if (filters.status) {
@@ -57,6 +86,7 @@ export class MemberRepository {
         { fullName: { contains: term, mode: "insensitive" } },
         { phone: { contains: term, mode: "insensitive" } },
         { address: { contains: term, mode: "insensitive" } },
+        { memberCode: { contains: term, mode: "insensitive" } },
       ];
 
       const asNumber = parseInt(term, 10);
@@ -65,11 +95,20 @@ export class MemberRepository {
       }
     }
 
-    const [data, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       this.prisma.member.findMany({
         where,
         include: {
-          user: { select: { id: true, name: true, email: true } },
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              status: true,
+              deletedAt: true,
+              userRoles: { select: { role: { select: { name: true } } } },
+            },
+          },
         },
         orderBy: { memberNumber: "asc" },
         skip: (filters.page - 1) * filters.limit,
@@ -79,7 +118,7 @@ export class MemberRepository {
     ]);
 
     return {
-      data,
+      data: rows.map(toMemberListItem),
       total,
       page: filters.page,
       limit: filters.limit,
@@ -91,7 +130,7 @@ export class MemberRepository {
     return this.prisma.member.findFirst({
       where: { id, deletedAt: null },
       include: {
-        user: { select: { id: true, name: true, email: true } },
+        user: { select: { id: true, name: true, email: true, status: true } },
         relationships: {
           where: { relatedMember: { deletedAt: null } },
           select: {
@@ -114,6 +153,7 @@ export class MemberRepository {
 
   async create(data: {
     memberNumber: number;
+    memberCode: string;
     fullName: string;
     phone?: string;
     address?: string;
@@ -138,7 +178,7 @@ export class MemberRepository {
       where: { id },
       data,
       include: {
-        user: { select: { id: true, name: true, email: true } },
+        user: { select: { id: true, name: true, email: true, status: true } },
       },
     });
   }
@@ -221,6 +261,7 @@ export class MemberRepository {
   async importMany(
     members: Array<{
       memberNumber: number;
+      memberCode: string;
       fullName: string;
       phone?: string;
       address?: string;

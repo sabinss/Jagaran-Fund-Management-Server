@@ -1,0 +1,64 @@
+{
+  "dataset": "SAMPLE",
+  "openingDate": "2026-12-01",
+  "transaction": {
+    "ref": "T001",
+    "description": "Opening balances as of 1 December 2026",
+    "idempotencyKey": "KOSH-OPENING-2026-12-01"
+  },
+  "position": {
+    "cashInHand": 20000,
+    "bankAccount": 0,
+    "groupFund": 5280
+  },
+  "members": [
+    {
+      "ref": "M001",
+      "memberNumber": 1,
+      "fullName": "Sabin Shrestha",
+      "joinDate": "2025-12-01",
+      "phone": null,
+      "address": null,
+      "monthlySavings": 500,
+      "openingSavings": 6000,
+      "monthlyKosh": 20,
+      "openingKosh": 240
+    },
+    {
+      "ref": "M002",
+      "memberNumber": 2,
+      "fullName": "Bijoya Shrestha",
+      "joinDate": "2025-12-01",
+      "phone": null,
+      "address": null,
+      "monthlySavings": 500,
+      "openingSavings": 6000,
+      "monthlyKosh": 20,
+      "openingKosh": 240
+    },
+    {
+      "ref": "M003",
+      "memberNumber": 3,
+      "fullName": "Ram Thapa",
+      "joinDate": "2025-12-01",
+      "phone": null,
+      "address": null,
+      "monthlySavings": 500,
+      "openingSavings": 6000,
+      "monthlyKosh": 20,
+      "openingKosh": 240
+    }
+  ],
+  "loans": [
+    {
+      "ref": "L001",
+      "memberRef": "M001",
+      "originalAmount": 10000,
+      "repaidBeforeMigration": 6000,
+      "outstandingPrincipal": 4000,
+      "monthlyInterestRate": 2,
+      "disbursementDate": null,
+      "purpose": "Opening balance brought forward. Original Rs. 10,000, Rs. 6,000 repaid before migration."
+    }
+  ]
+}

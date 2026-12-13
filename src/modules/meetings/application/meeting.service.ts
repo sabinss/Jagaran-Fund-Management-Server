@@ -11,10 +11,17 @@ import type {
   AgendaItemDto,
   AttendanceDto,
   CollectionDto,
+  ActiveLoanDto,
   MeetingPreviewDto,
   ChangeRequestDto,
   MeetingStatus,
+  PaymentMethod,
 } from "../domain/types.js";
+
+/** Cash payments land in Cash in Hand; online payments land in the Bank Account. */
+export function receivingAccountFor(method: PaymentMethod) {
+  return method === "ONLINE" ? ACCOUNTS.BANK_ACCOUNT : ACCOUNTS.CASH_IN_HAND;
+}
 
 export class MeetingService {
   constructor(
@@ -37,16 +44,45 @@ export class MeetingService {
     return this.toMeetingDto(meeting);
   }
 
-  async listMeetings(page: number, limit: number) {
-    const result = await this.repo.list(page, limit);
-    const items: MeetingListItem[] = result.data.map((m) => ({
+  /**
+   * Soft-delete a meeting. A reason is mandatory and is kept on the meeting and
+   * in the audit log together with who did it. Approved meetings have posted
+   * ledger entries, so they must be reopened through a change request first.
+   */
+  async deleteMeeting(id: string, reason: string, deletedBy: string): Promise<void> {
+    const trimmed = reason.trim();
+    if (!trimmed) throw new BadRequestError("A reason is required to delete a meeting");
+
+    const meeting = await this.requireMeeting(id);
+    if (meeting.status === "APPROVED") {
+      throw new BadRequestError(
+        "Approved meetings have posted transactions and can't be deleted. Request changes to reopen it first.",
+      );
+    }
+
+    await this.repo.softDelete(meeting, trimmed, deletedBy);
+  }
+
+  async listMeetings(page: number, limit: number, deleted = false) {
+    const result = await this.repo.list(page, limit, deleted);
+    const deleterNames = deleted
+      ? await this.repo.getUserNames(
+          [...new Set(result.data.map((m: any) => m.deletedBy).filter(Boolean))] as string[],
+        )
+      : new Map<string, string>();
+    const items: MeetingListItem[] = result.data.map((m: any) => ({
+      deletedAt: m.deletedAt?.toISOString() ?? null,
+      deletedByName: m.deletedBy ? (deleterNames.get(m.deletedBy) ?? null) : null,
+      deleteReason: m.deleteReason ?? null,
       id: m.id,
       period: m.period,
       meetingDate: m.meetingDate.toISOString().slice(0, 10),
       status: m.status as MeetingStatus,
+      agendaAssigneeName: m.agendaAssignee?.fullName ?? null,
+      autoCreated: m.autoCreated,
       createdAt: m.createdAt.toISOString(),
       agendaCount: m._count.agendaItems,
-      presentCount: m.attendances.filter((a) => a.present).length,
+      presentCount: m.attendances.filter((a: any) => a.present).length,
       totalMembers: m.attendances.length,
     }));
     return { data: items, total: result.total, page: result.page, limit: result.limit, totalPages: result.totalPages };
@@ -56,7 +92,11 @@ export class MeetingService {
 
   async addAgendaItem(meetingId: string, title: string, description: string | null): Promise<AgendaItemDto> {
     const meeting = await this.requireMeeting(meetingId);
-    this.requireStatus(meeting, "DRAFT");
+    this.requireStatus(meeting, "SCHEDULED", "DRAFT");
+
+    if (meeting.status === "SCHEDULED") {
+      await this.repo.updateStatus(meetingId, "DRAFT");
+    }
 
     const count = await this.repo.getAgendaCount(meetingId);
     const item = await this.repo.addAgendaItem(meetingId, title, description, count + 1);
@@ -65,7 +105,7 @@ export class MeetingService {
 
   async updateAgendaItem(meetingId: string, itemId: string, data: { title?: string; description?: string | null; sortOrder?: number }): Promise<AgendaItemDto> {
     const meeting = await this.requireMeeting(meetingId);
-    this.requireStatus(meeting, "DRAFT");
+    this.requireStatus(meeting, "SCHEDULED", "DRAFT");
 
     const item = await this.repo.updateAgendaItem(itemId, data);
     return { id: item.id, sortOrder: item.sortOrder, title: item.title, description: item.description };
@@ -73,18 +113,34 @@ export class MeetingService {
 
   async deleteAgendaItem(meetingId: string, itemId: string): Promise<void> {
     const meeting = await this.requireMeeting(meetingId);
-    this.requireStatus(meeting, "DRAFT");
+    this.requireStatus(meeting, "SCHEDULED", "DRAFT");
     await this.repo.deleteAgendaItem(itemId);
   }
 
   async finalizeAgenda(meetingId: string): Promise<MeetingDto> {
     const meeting = await this.requireMeeting(meetingId);
-    this.requireStatus(meeting, "DRAFT");
+    this.requireStatus(meeting, "SCHEDULED", "DRAFT");
 
     const count = await this.repo.getAgendaCount(meetingId);
     if (count === 0) throw new BadRequestError("At least one agenda item is required");
 
     const updated = await this.repo.updateStatus(meetingId, "AGENDA_SET");
+    return this.toMeetingDto(updated);
+  }
+
+  async assignAgenda(meetingId: string, memberId: string): Promise<MeetingDto> {
+    const meeting = await this.requireMeeting(meetingId);
+    this.requireStatus(meeting, "SCHEDULED", "DRAFT");
+
+    const member = await this.prisma.member.findUnique({
+      where: { id: memberId },
+      select: { status: true },
+    });
+    if (!member || member.status !== "ACTIVE") {
+      throw new BadRequestError("Member is not active");
+    }
+
+    const updated = await this.repo.updateAssignee(meetingId, memberId);
     return this.toMeetingDto(updated);
   }
 
@@ -148,12 +204,15 @@ export class MeetingService {
     meetingId: string,
     entries: Array<{
       memberId: string;
+      paymentMethod?: PaymentMethod;
       deposit?: number;
       kosh?: number;
       fine?: number;
       fineReason?: string;
       interest?: number;
+      principal?: number;
       loanId?: string;
+      remarks?: string;
     }>,
   ): Promise<CollectionDto[]> {
     const meeting = await this.requireMeeting(meetingId);
@@ -168,18 +227,43 @@ export class MeetingService {
       if (!presentMemberIds.has(entry.memberId)) {
         throw new BadRequestError(`Member ${entry.memberId} is not present — collection not allowed`);
       }
+      if (!entry.deposit || entry.deposit <= 0) {
+        throw new BadRequestError("Deposit is required for all present members");
+      }
+      if (!entry.kosh || entry.kosh <= 0) {
+        throw new BadRequestError("Kosh is required for all present members");
+      }
+    }
+
+    const presentIds = [...presentMemberIds];
+    const activeLoans = await this.repo.getActiveLoansForMembers(presentIds);
+    const loanByMember = new Map(activeLoans.map((l) => [l.memberId, l]));
+
+    for (const entry of entries) {
+      const loan = loanByMember.get(entry.memberId);
+      if (loan) {
+        if (!entry.interest || entry.interest <= 0) {
+          throw new BadRequestError("Interest is required for members with active loans");
+        }
+        if (!entry.loanId) {
+          entry.loanId = loan.id;
+        }
+      }
     }
 
     await this.repo.upsertCollections(
       meetingId,
       entries.map((e) => ({
         memberId: e.memberId,
+        paymentMethod: e.paymentMethod ?? "CASH",
         depositAmount: e.deposit,
         koshAmount: e.kosh,
         fineAmount: e.fine,
         fineReason: e.fineReason,
         interestAmount: e.interest,
+        principalAmount: e.principal,
         loanId: e.loanId,
+        remarks: e.remarks?.trim() || null,
       })),
     );
 
@@ -197,13 +281,50 @@ export class MeetingService {
       memberId: r.memberId,
       memberNumber: r.member.memberNumber,
       fullName: r.member.fullName,
+      paymentMethod: r.paymentMethod,
       depositAmount: r.depositAmount.toString(),
       koshAmount: r.koshAmount.toString(),
       fineAmount: r.fineAmount.toString(),
       fineReason: r.fineReason,
       interestAmount: r.interestAmount.toString(),
+      principalAmount: r.principalAmount.toString(),
       loanId: r.loanId,
+      remarks: r.remarks,
     }));
+  }
+
+  async getActiveLoans(meetingId: string): Promise<ActiveLoanDto[]> {
+    const attendances = await this.repo.getAttendances(meetingId);
+    const presentIds = attendances.filter((a) => a.present).map((a) => a.memberId);
+    const loans = await this.repo.getActiveLoansForMembers(presentIds);
+    const now = new Date();
+
+    return loans.map((l) => {
+      const remaining = new Decimal(l.principalAmount).minus(l.repaidPrincipal);
+      let disbursementDate: string | null = null;
+      let expiryDate: string | null = null;
+      let monthsRemaining: number | null = null;
+
+      if (l.disbursementDate) {
+        disbursementDate = l.disbursementDate.toISOString().slice(0, 10);
+        const expiry = new Date(l.disbursementDate);
+        expiry.setFullYear(expiry.getFullYear() + 1);
+        expiryDate = expiry.toISOString().slice(0, 10);
+        const diffMs = expiry.getTime() - now.getTime();
+        monthsRemaining = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24 * 30)));
+      }
+
+      return {
+        memberId: l.memberId,
+        loanId: l.id,
+        principalAmount: l.principalAmount.toString(),
+        remainingPrincipal: remaining.toString(),
+        interestRate: l.interestRate.toString(),
+        disbursementDate,
+        expiryDate,
+        monthsRemaining,
+      };
+    });
   }
 
   async submitForReview(meetingId: string): Promise<MeetingDto> {
@@ -227,15 +348,27 @@ export class MeetingService {
     let kosh = new Decimal(0);
     let fines = new Decimal(0);
     let interest = new Decimal(0);
+    let principal = new Decimal(0);
+    let cash = new Decimal(0);
+    let online = new Decimal(0);
 
     for (const c of collections) {
+      const memberTotal = new Decimal(c.depositAmount)
+        .plus(c.koshAmount)
+        .plus(c.fineAmount)
+        .plus(c.interestAmount)
+        .plus(c.principalAmount);
+      if (c.paymentMethod === "ONLINE") online = online.plus(memberTotal);
+      else cash = cash.plus(memberTotal);
+
       deposits = deposits.plus(c.depositAmount);
       kosh = kosh.plus(c.koshAmount);
       fines = fines.plus(c.fineAmount);
       interest = interest.plus(c.interestAmount);
+      principal = principal.plus(c.principalAmount);
     }
 
-    const grandTotal = deposits.plus(kosh).plus(fines).plus(interest);
+    const grandTotal = deposits.plus(kosh).plus(fines).plus(interest).plus(principal);
 
     return {
       meeting: this.toMeetingDto(meeting),
@@ -246,7 +379,10 @@ export class MeetingService {
         kosh: kosh.toString(),
         fines: fines.toString(),
         interest: interest.toString(),
+        principal: principal.toString(),
         grandTotal: grandTotal.toString(),
+        cash: cash.toString(),
+        online: online.toString(),
       },
     };
   }
@@ -266,6 +402,7 @@ export class MeetingService {
     return this.prisma.$transaction(async (tx) => {
       for (const c of collections) {
         const memberId = c.memberId;
+        const receivingAccount = receivingAccountFor(c.paymentMethod);
         const deposit = new Decimal(c.depositAmount);
         const koshAmt = new Decimal(c.koshAmount);
         const fineAmt = new Decimal(c.fineAmount);
@@ -280,7 +417,7 @@ export class MeetingService {
             idempotencyKey: `MTG:${meetingId}:v${version}:DEPOSIT:${memberId}`,
             createdBy: approvedBy,
             entries: [
-              { accountCode: ACCOUNTS.CASH_IN_HAND, debitAmount: deposit.toString(), creditAmount: "0", memberId },
+              { accountCode: receivingAccount, debitAmount: deposit.toString(), creditAmount: "0", memberId },
               { accountCode: ACCOUNTS.MEMBER_DEPOSITS, debitAmount: "0", creditAmount: deposit.toString(), memberId },
             ],
           }, tx);
@@ -295,7 +432,7 @@ export class MeetingService {
             idempotencyKey: `MTG:${meetingId}:v${version}:KOSH:${memberId}`,
             createdBy: approvedBy,
             entries: [
-              { accountCode: ACCOUNTS.CASH_IN_HAND, debitAmount: koshAmt.toString(), creditAmount: "0", memberId },
+              { accountCode: receivingAccount, debitAmount: koshAmt.toString(), creditAmount: "0", memberId },
               { accountCode: ACCOUNTS.CONTRIBUTION_INCOME, debitAmount: "0", creditAmount: koshAmt.toString(), memberId },
             ],
           }, tx);
@@ -325,7 +462,7 @@ export class MeetingService {
             idempotencyKey: `MTG:${meetingId}:v${version}:FINE_COLLECT:${memberId}`,
             createdBy: approvedBy,
             entries: [
-              { accountCode: ACCOUNTS.CASH_IN_HAND, debitAmount: fineAmt.toString(), creditAmount: "0", memberId },
+              { accountCode: receivingAccount, debitAmount: fineAmt.toString(), creditAmount: "0", memberId },
               { accountCode: ACCOUNTS.FINE_RECEIVABLES, debitAmount: "0", creditAmount: fineAmt.toString(), memberId },
             ],
           }, tx);
@@ -340,8 +477,24 @@ export class MeetingService {
             idempotencyKey: `MTG:${meetingId}:v${version}:INTEREST:${memberId}`,
             createdBy: approvedBy,
             entries: [
-              { accountCode: ACCOUNTS.CASH_IN_HAND, debitAmount: interestAmt.toString(), creditAmount: "0", memberId, loanId: c.loanId ?? undefined },
+              { accountCode: receivingAccount, debitAmount: interestAmt.toString(), creditAmount: "0", memberId, loanId: c.loanId ?? undefined },
               { accountCode: ACCOUNTS.INTEREST_INCOME, debitAmount: "0", creditAmount: interestAmt.toString(), memberId, loanId: c.loanId ?? undefined },
+            ],
+          }, tx);
+        }
+
+        const principalAmt = new Decimal(c.principalAmount);
+        if (principalAmt.gt(0)) {
+          await this.accountingRepo.postTransaction({
+            transactionDate: txDate,
+            description: `Principal repayment — Meeting ${meeting.period}`,
+            referenceType: "meeting_principal",
+            referenceId: meetingId,
+            idempotencyKey: `MTG:${meetingId}:v${version}:PRINCIPAL:${memberId}`,
+            createdBy: approvedBy,
+            entries: [
+              { accountCode: receivingAccount, debitAmount: principalAmt.toString(), creditAmount: "0", memberId, loanId: c.loanId ?? undefined },
+              { accountCode: ACCOUNTS.LOAN_RECEIVABLES, debitAmount: "0", creditAmount: principalAmt.toString(), memberId, loanId: c.loanId ?? undefined },
             ],
           }, tx);
         }
@@ -522,6 +675,9 @@ export class MeetingService {
       period: meeting.period,
       meetingDate: meeting.meetingDate.toISOString().slice(0, 10),
       status: meeting.status,
+      agendaAssigneeId: meeting.agendaAssigneeId ?? null,
+      agendaAssigneeName: meeting.agendaAssignee?.fullName ?? null,
+      autoCreated: meeting.autoCreated ?? false,
       approvedBy: meeting.approvedBy,
       approvedAt: meeting.approvedAt?.toISOString() ?? null,
       approvalVersion: meeting.approvalVersion,

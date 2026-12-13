@@ -12,6 +12,9 @@ export interface GroupProfileDto {
   /** YYYY-MM-DD */
   foundedOn: string | null;
   defaultFineAmount: string;
+  defaultDepositAmount: string;
+  defaultKoshAmount: string;
+  defaultInterestRate: string;
   updatedAt: string;
 }
 
@@ -21,6 +24,9 @@ export interface UpdateGroupInput {
   registrationNumber?: string | null;
   foundedOn?: string | null;
   defaultFineAmount?: number;
+  defaultDepositAmount?: number;
+  defaultKoshAmount?: number;
+  defaultInterestRate?: number;
 }
 
 const EDITABLE_FIELDS = [
@@ -29,7 +35,17 @@ const EDITABLE_FIELDS = [
   "registrationNumber",
   "foundedOn",
   "defaultFineAmount",
+  "defaultDepositAmount",
+  "defaultKoshAmount",
+  "defaultInterestRate",
 ] as const;
+
+const DECIMAL_FIELDS = new Set([
+  "defaultFineAmount",
+  "defaultDepositAmount",
+  "defaultKoshAmount",
+  "defaultInterestRate",
+]);
 
 function toProfileDto(record: GroupSettingsRecord): GroupProfileDto {
   return {
@@ -38,6 +54,9 @@ function toProfileDto(record: GroupSettingsRecord): GroupProfileDto {
     registrationNumber: record.registrationNumber,
     foundedOn: record.foundedOn ? record.foundedOn.toISOString().slice(0, 10) : null,
     defaultFineAmount: record.defaultFineAmount.toString(),
+    defaultDepositAmount: record.defaultDepositAmount.toString(),
+    defaultKoshAmount: record.defaultKoshAmount.toString(),
+    defaultInterestRate: record.defaultInterestRate.toString(),
     updatedAt: record.updatedAt.toISOString(),
   };
 }
@@ -61,8 +80,8 @@ export class SettingsService {
       const next = input[field];
       if (next === undefined) continue;
 
-      const currentVal = field === "defaultFineAmount"
-        ? current.defaultFineAmount.toString()
+      const currentVal = DECIMAL_FIELDS.has(field)
+        ? current[field as keyof typeof current]?.toString()
         : before[field];
       if (String(next) === String(currentVal)) continue;
 

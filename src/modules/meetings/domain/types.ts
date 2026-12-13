@@ -1,6 +1,7 @@
 import type { Decimal } from "@prisma/client/runtime/library";
 
 export type MeetingStatus =
+  | "SCHEDULED"
   | "DRAFT"
   | "AGENDA_SET"
   | "ATTENDANCE_DONE"
@@ -16,6 +17,9 @@ export interface MeetingDto {
   period: string;
   meetingDate: string;
   status: MeetingStatus;
+  agendaAssigneeId: string | null;
+  agendaAssigneeName: string | null;
+  autoCreated: boolean;
   approvedBy: string | null;
   approvedAt: string | null;
   approvalVersion: number;
@@ -40,17 +44,33 @@ export interface AttendanceDto {
   present: boolean;
 }
 
+export type PaymentMethod = "CASH" | "ONLINE";
+
 export interface CollectionDto {
   id: string;
   memberId: string;
   memberNumber: number;
   fullName: string;
+  paymentMethod: PaymentMethod;
   depositAmount: string;
   koshAmount: string;
   fineAmount: string;
   fineReason: string | null;
   interestAmount: string;
+  principalAmount: string;
   loanId: string | null;
+  remarks: string | null;
+}
+
+export interface ActiveLoanDto {
+  memberId: string;
+  loanId: string;
+  principalAmount: string;
+  remainingPrincipal: string;
+  interestRate: string;
+  disbursementDate: string | null;
+  expiryDate: string | null;
+  monthsRemaining: number | null;
 }
 
 export interface MeetingPreviewDto {
@@ -62,7 +82,10 @@ export interface MeetingPreviewDto {
     kosh: string;
     fines: string;
     interest: string;
+    principal: string;
     grandTotal: string;
+    cash: string;
+    online: string;
   };
 }
 
@@ -79,10 +102,16 @@ export interface ChangeRequestDto {
 }
 
 export interface MeetingListItem {
+  /** Set only on the admin "deleted" list. */
+  deletedAt: string | null;
+  deletedByName: string | null;
+  deleteReason: string | null;
   id: string;
   period: string;
   meetingDate: string;
   status: MeetingStatus;
+  agendaAssigneeName: string | null;
+  autoCreated: boolean;
   createdAt: string;
   agendaCount: number;
   presentCount: number;

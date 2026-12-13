@@ -22,3 +22,22 @@ export function authorize(...required: PermissionCode[]): RequestHandler {
     next();
   };
 }
+
+export function authorizeAny(...required: PermissionCode[]): RequestHandler {
+  return (req, _res, next) => {
+    const user = req.user;
+    if (!user) {
+      next(new ForbiddenError("Not authenticated"));
+      return;
+    }
+
+    const hasAny = required.some((perm) => user.permissions.includes(perm));
+
+    if (!hasAny) {
+      next(new ForbiddenError("Insufficient permissions"));
+      return;
+    }
+
+    next();
+  };
+}

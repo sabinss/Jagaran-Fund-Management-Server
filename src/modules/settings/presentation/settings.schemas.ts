@@ -20,6 +20,9 @@ export const updateGroupSchema = z
       .nullable()
       .optional(),
     defaultFineAmount: z.number().min(0).max(99999).optional(),
+    defaultDepositAmount: z.number().min(0).max(99999).optional(),
+    defaultKoshAmount: z.number().min(0).max(99999).optional(),
+    defaultInterestRate: z.number().min(0).max(100).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: "Nothing to update",

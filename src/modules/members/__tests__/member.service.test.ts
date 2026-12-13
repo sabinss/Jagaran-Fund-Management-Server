@@ -34,6 +34,7 @@ describe("MemberService", () => {
       vi.mocked(repo.create).mockResolvedValue({
         id: "uuid-1",
         memberNumber: 5,
+        memberCode: null,
         fullName: "Sita Sharma",
         phone: "9841234567",
         address: null,
@@ -56,6 +57,7 @@ describe("MemberService", () => {
       expect(repo.nextMemberNumber).toHaveBeenCalled();
       expect(repo.create).toHaveBeenCalledWith({
         memberNumber: 5,
+        memberCode: "SIT-SHA-005",
         fullName: "Sita Sharma",
         phone: "9841234567",
         address: undefined,
@@ -69,6 +71,7 @@ describe("MemberService", () => {
       vi.mocked(repo.create).mockResolvedValue({
         id: "uuid-1",
         memberNumber: 10,
+        memberCode: null,
         fullName: "Ram Thapa",
         phone: null,
         address: null,
@@ -87,6 +90,9 @@ describe("MemberService", () => {
       });
 
       expect(result.memberNumber).toBe(10);
+      expect(repo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ memberNumber: 10, memberCode: "RAM-THA-010" }),
+      );
       expect(repo.nextMemberNumber).not.toHaveBeenCalled();
     });
 
@@ -123,6 +129,7 @@ describe("MemberService", () => {
       vi.mocked(repo.findById).mockResolvedValue({
         id: "uuid-1",
         memberNumber: 1,
+        memberCode: null,
         fullName: "Old Name",
         phone: null,
         address: null,
@@ -136,6 +143,7 @@ describe("MemberService", () => {
       vi.mocked(repo.update).mockResolvedValue({
         id: "uuid-1",
         memberNumber: 1,
+        memberCode: null,
         fullName: "New Name",
         phone: "123",
         address: null,

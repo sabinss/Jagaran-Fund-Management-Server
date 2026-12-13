@@ -136,6 +136,15 @@ afterAll(async () => {
     });
     await prisma.transaction.deleteMany({ where: { id: { in: ids } } });
   }
+  // Remark audit rows have no foreign key, so they are removed explicitly.
+  // Deleting the members cascades to the remarks themselves.
+  const remarkRows = await prisma.collectionRemark.findMany({
+    where: { member: { fullName: { startsWith: "MonthlyTest_" } } },
+    select: { id: true },
+  });
+  await prisma.auditLog.deleteMany({
+    where: { entityType: "collection_remark", entityId: { in: remarkRows.map((r) => r.id) } },
+  });
   await prisma.loan.deleteMany({
     where: { member: { fullName: { startsWith: "MonthlyTest_" } } },
   });
@@ -329,3 +338,111 @@ describe("Monthly batch", () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe("Monthly remarks", () => {
+  // Remarks use NEXT_PERIOD so they can't interfere with the batch tests above.
+  const NOTE_PATH = "/api/v1/accounting/collections/monthly/remarks";
+
+  async function saveRemark(body: Record<string, unknown>, token = treasurerToken) {
+    return request(app).put(NOTE_PATH).set(auth(token)).send(body);
+  }
+
+  async function remarkOnSheet(id: string, period = NEXT_PERIOD): Promise<string> {
+    const res = await getSheet(treasurerToken, period);
+    const row = (res.body.data.members as Array<{ id: string; remarks: string }>).find(
+      (m) => m.id === id,
+    );
+    expect(row, "member should be on the sheet").toBeDefined();
+    return row!.remarks;
+  }
+
+  it("saves a note (trimmed) that shows on the sheet", async () => {
+    const res = await saveRemark({
+      memberId: plainId,
+      period: NEXT_PERIOD,
+      remarks: "  Will pay next week  ",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.remarks).toBe("Will pay next week");
+    expect(await remarkOnSheet(plainId)).toBe("Will pay next week");
+  });
+
+  it("keeps notes separate per month", async () => {
+    expect(await remarkOnSheet(plainId, PERIOD)).toBe("");
+  });
+
+  it("overwrites an existing note", async () => {
+    await saveRemark({ memberId: plainId, period: NEXT_PERIOD, remarks: "Paid in cash" });
+    expect(await remarkOnSheet(plainId)).toBe("Paid in cash");
+  });
+
+  it("clears the note when saved empty, and records the delete", async () => {
+    await saveRemark({ memberId: plainId, period: NEXT_PERIOD, remarks: "To be cleared" });
+    const before = await prisma.collectionRemark.findFirst({
+      where: { memberId: plainId, period: NEXT_PERIOD },
+    });
+    expect(before).not.toBeNull();
+
+    const res = await saveRemark({ memberId: plainId, period: NEXT_PERIOD, remarks: "   " });
+    expect(res.status).toBe(200);
+    expect(await remarkOnSheet(plainId)).toBe("");
+
+    const after = await prisma.collectionRemark.findFirst({
+      where: { memberId: plainId, period: NEXT_PERIOD },
+    });
+    expect(after).toBeNull();
+
+    const deleteLog = await prisma.auditLog.findFirst({
+      where: { entityType: "collection_remark", entityId: before!.id, action: "DELETE" },
+    });
+    expect(deleteLog).not.toBeNull();
+  });
+
+  it("rejects a note longer than 500 characters", async () => {
+    const res = await saveRemark({
+      memberId: plainId,
+      period: NEXT_PERIOD,
+      remarks: "x".repeat(501),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects an unknown member", async () => {
+    const res = await saveRemark({
+      memberId: "00000000-0000-4000-8000-000000000000",
+      period: NEXT_PERIOD,
+      remarks: "Nobody here",
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it("rejects a malformed period or member id", async () => {
+    const badPeriod = await saveRemark({ memberId: plainId, period: "2031-4", remarks: "x" });
+    expect(badPeriod.status).toBe(400);
+    const badId = await saveRemark({ memberId: "not-a-uuid", period: NEXT_PERIOD, remarks: "x" });
+    expect(badId.status).toBe(400);
+  });
+
+  it("forbids a member from saving notes", async () => {
+    const res = await saveRemark(
+      { memberId: plainId, period: NEXT_PERIOD, remarks: "Sneaky" },
+      memberToken,
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("audits each change without storing the note text in the log", async () => {
+    await saveRemark({ memberId: plainId, period: NEXT_PERIOD, remarks: "Private detail" });
+    const row = await prisma.collectionRemark.findFirst({
+      where: { memberId: plainId, period: NEXT_PERIOD },
+    });
+    expect(row).not.toBeNull();
+
+    const logs = await prisma.auditLog.findMany({
+      where: { entityType: "collection_remark", entityId: row!.id },
+    });
+    expect(logs.length).toBeGreaterThan(0);
+    expect(JSON.stringify(logs)).not.toContain("Private detail");
+  });
+});
+

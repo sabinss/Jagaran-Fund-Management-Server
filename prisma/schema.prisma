@@ -103,6 +103,7 @@ model Session {
 // ============================================================
 
 enum MemberStatus {
+  PENDING
   ACTIVE
   INACTIVE
   SUSPENDED
@@ -111,11 +112,12 @@ enum MemberStatus {
 model Member {
   id           String       @id @default(uuid()) @db.Uuid
   memberNumber Int          @unique @map("member_number")
+  memberCode   String?      @unique @map("member_code") @db.VarChar(30)
   fullName     String       @map("full_name") @db.VarChar(100)
   phone        String?      @db.VarChar(20)
   address      String?      @db.VarChar(255)
   joinDate     DateTime     @map("join_date") @db.Date
-  status       MemberStatus @default(ACTIVE)
+  status       MemberStatus @default(PENDING)
   userId       String?      @unique @map("user_id") @db.Uuid
   deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
@@ -129,8 +131,29 @@ model Member {
   relatedRelationships MemberRelationship[] @relation("RelatedMemberRelations")
   attendances          MeetingAttendance[]
   meetingCollections   MeetingCollection[]
+  agendaAssignments    Meeting[]              @relation("AgendaAssignee")
+  rosterEntry          AgendaRosterEntry?
+  collectionRemarks    CollectionRemark[]
 
   @@map("members")
+}
+
+/// Treasurer's free-text note about one member for one month's collection.
+/// Not a ledger entry, so it is kept apart from transactions and can exist
+/// even when nothing was collected.
+model CollectionRemark {
+  id        String   @id @default(uuid()) @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  period    String   @db.VarChar(7)
+  remarks   String   @db.VarChar(500)
+  updatedBy String   @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, period])
+  @@index([period])
+  @@map("collection_remarks")
 }
 
 model MemberRelationship {
@@ -230,9 +253,15 @@ enum LoanStatus {
   DEFAULTED
 }
 
+enum LoanType {
+  NORMAL
+  EMERGENCY
+}
+
 model Loan {
   id               String     @id @default(uuid()) @db.Uuid
   memberId         String     @map("member_id") @db.Uuid
+  loanType         LoanType   @default(NORMAL) @map("loan_type")
   principalAmount  Decimal    @map("principal_amount") @db.Decimal(15, 2)
   interestRate     Decimal    @map("interest_rate") @db.Decimal(5, 2)
   status           LoanStatus @default(PENDING)
@@ -276,8 +305,12 @@ model GroupSettings {
   address            String?   @db.VarChar(255)
   registrationNumber String?   @map("registration_number") @db.VarChar(60)
   foundedOn          DateTime? @map("founded_on") @db.Date
-  defaultFineAmount  Decimal   @default(50) @map("default_fine_amount") @db.Decimal(15, 2)
-  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  defaultFineAmount    Decimal   @default(50) @map("default_fine_amount") @db.Decimal(15, 2)
+  defaultDepositAmount Decimal   @default(500) @map("default_deposit_amount") @db.Decimal(15, 2)
+  defaultKoshAmount    Decimal   @default(100) @map("default_kosh_amount") @db.Decimal(15, 2)
+  defaultInterestRate  Decimal   @default(2) @map("default_interest_rate") @db.Decimal(5, 2)
+  lastRosterIndex      Int       @default(0) @map("last_roster_index")
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("group_settings")
 }
@@ -287,6 +320,7 @@ model GroupSettings {
 // ============================================================
 
 enum MeetingStatus {
+  SCHEDULED
   DRAFT
   AGENDA_SET
   ATTENDANCE_DONE
@@ -303,23 +337,33 @@ enum ChangeRequestStatus {
 }
 
 model Meeting {
-  id              String        @id @default(uuid()) @db.Uuid
-  period          String        @unique @db.VarChar(7)
-  meetingDate     DateTime      @map("meeting_date") @db.Date
-  status          MeetingStatus @default(DRAFT)
-  approvedBy      String?       @map("approved_by") @db.Uuid
-  approvedAt      DateTime?     @map("approved_at") @db.Timestamptz
-  approvalVersion Int           @default(1) @map("approval_version")
-  createdBy       String        @map("created_by") @db.Uuid
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id               String        @id @default(uuid()) @db.Uuid
+  // Unique among non-deleted meetings only: see the partial index
+  // "meetings_period_active_key" in migration 20261208030000 (Prisma cannot express it).
+  period           String        @db.VarChar(7)
+  meetingDate      DateTime      @map("meeting_date") @db.Date
+  status           MeetingStatus @default(DRAFT)
+  agendaAssigneeId String?       @map("agenda_assignee_id") @db.Uuid
+  autoCreated      Boolean       @default(false) @map("auto_created")
+  approvedBy       String?       @map("approved_by") @db.Uuid
+  approvedAt       DateTime?     @map("approved_at") @db.Timestamptz
+  approvalVersion  Int           @default(1) @map("approval_version")
+  createdBy        String        @map("created_by") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  // Soft delete: who removed it, when, and why (also written to audit_logs).
+  deletedAt        DateTime?     @map("deleted_at") @db.Timestamptz
+  deletedBy        String?       @map("deleted_by") @db.Uuid
+  deleteReason     String?       @map("delete_reason") @db.VarChar(500)
 
+  agendaAssignee Member?              @relation("AgendaAssignee", fields: [agendaAssigneeId], references: [id], onDelete: SetNull)
   agendaItems    MeetingAgendaItem[]
   attendances    MeetingAttendance[]
   collections    MeetingCollection[]
   changeRequests MeetingChangeRequest[]
 
   @@index([status])
+  @@index([period])
   @@map("meetings")
 }
 
@@ -352,16 +396,25 @@ model MeetingAttendance {
   @@map("meeting_attendances")
 }
 
+/// How a member handed over their payment. CASH lands in Cash in Hand, ONLINE in the Bank Account.
+enum PaymentMethod {
+  CASH
+  ONLINE
+}
+
 model MeetingCollection {
   id             String   @id @default(uuid()) @db.Uuid
   meetingId      String   @map("meeting_id") @db.Uuid
   memberId       String   @map("member_id") @db.Uuid
+  paymentMethod  PaymentMethod @default(CASH) @map("payment_method")
   depositAmount  Decimal  @default(0) @map("deposit_amount") @db.Decimal(15, 2)
   koshAmount     Decimal  @default(0) @map("kosh_amount") @db.Decimal(15, 2)
   fineAmount     Decimal  @default(0) @map("fine_amount") @db.Decimal(15, 2)
   fineReason     String?  @map("fine_reason") @db.VarChar(255)
-  interestAmount Decimal  @default(0) @map("interest_amount") @db.Decimal(15, 2)
-  loanId         String?  @map("loan_id") @db.Uuid
+  interestAmount   Decimal  @default(0) @map("interest_amount") @db.Decimal(15, 2)
+  principalAmount  Decimal  @default(0) @map("principal_amount") @db.Decimal(15, 2)
+  loanId           String?  @map("loan_id") @db.Uuid
+  remarks          String?  @db.VarChar(500)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -388,4 +441,20 @@ model MeetingChangeRequest {
 
   @@index([meetingId])
   @@map("meeting_change_requests")
+}
+
+// ============================================================
+// AGENDA ROSTER
+// ============================================================
+
+model AgendaRosterEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  memberId  String   @unique @map("member_id") @db.Uuid
+  sortOrder Int      @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([sortOrder])
+  @@map("agenda_roster_entries")
 }

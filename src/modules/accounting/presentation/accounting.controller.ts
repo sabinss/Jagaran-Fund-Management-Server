@@ -66,6 +66,18 @@ export class AccountingController {
     }
   };
 
+  recordBankInterest: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.recordBankInterest({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
   imposeFine: RequestHandler = async (req, res, next) => {
     try {
       const txn = await this.service.imposeFine({
@@ -109,6 +121,18 @@ export class AccountingController {
         createdBy: req.user!.id,
       });
       res.status(201).json(successResponse(result));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  monthlyRemark: RequestHandler = async (req, res, next) => {
+    try {
+      const result = await this.service.saveMonthlyRemark({
+        ...req.body,
+        performedBy: req.user!.id,
+      });
+      res.json(successResponse(result));
     } catch (err) {
       next(err);
     }
@@ -224,6 +248,98 @@ export class AccountingController {
       const loanId = req.params["loanId"] as string;
       const balance = await this.service.getLoanBalance(loanId);
       res.json(successResponse({ loanId, outstandingBalance: balance }));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  listJournalEntries: RequestHandler = async (req, res, next) => {
+    try {
+      const filters = req.parsedQuery as {
+        memberId?: string;
+        accountCode?: string;
+        startDate?: string;
+        endDate?: string;
+        referenceType?: string;
+        status?: "POSTED" | "REVERSED";
+        page: number;
+        limit: number;
+      };
+      const result = await this.service.listJournalEntries(filters);
+      res.json(successResponse(result));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  loanLedger: RequestHandler = async (req, res, next) => {
+    try {
+      const filters = req.parsedQuery as {
+        memberId?: string;
+        startDate?: string;
+        endDate?: string;
+      };
+      const result = await this.service.getLoanLedger(filters);
+      res.json(successResponse(result));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  memberStatement: RequestHandler = async (req, res, next) => {
+    try {
+      const memberId = req.params["memberId"] as string;
+      const statement = await this.service.getMemberStatement(memberId);
+      res.json(successResponse(statement));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  bankInterest: RequestHandler = async (req, res, next) => {
+    try {
+      const txn = await this.service.recordBankInterest({
+        ...req.body,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(successResponse(txn));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  savingsReport: RequestHandler = async (_req, res, next) => {
+    try {
+      const report = await this.service.getSavingsReport();
+      res.json(successResponse(report));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  detailedTrialBalance: RequestHandler = async (req, res, next) => {
+    try {
+      const filters = req.parsedQuery as {
+        startDate?: string;
+        endDate?: string;
+      };
+      const result = await this.service.getDetailedTrialBalance(filters);
+      res.json(successResponse(result));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  generalLedger: RequestHandler = async (req, res, next) => {
+    try {
+      const filters = req.parsedQuery as {
+        accountCode?: string;
+        startDate?: string;
+        endDate?: string;
+        memberId?: string;
+      };
+      const result = await this.service.getGeneralLedger(filters);
+      res.json(successResponse(result));
     } catch (err) {
       next(err);
     }

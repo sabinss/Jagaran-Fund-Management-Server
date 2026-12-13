@@ -13,6 +13,8 @@ export const PERMISSIONS = {
   MEETINGS_VIEW: "meetings:view",
   MEETINGS_CREATE: "meetings:create",
   MEETINGS_MANAGE: "meetings:manage",
+  /** Soft-delete a meeting. Admin only: granted through ALL_PERMISSIONS, not to other roles. */
+  MEETINGS_DELETE: "meetings:delete",
 
   COLLECTIONS_VIEW: "collections:view",
   COLLECTIONS_RECORD: "collections:record",

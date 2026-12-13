@@ -8,6 +8,8 @@ export interface UserWithAuth {
   passwordHash: string | null;
   roles: string[];
   permissions: string[];
+  /** The member record this login belongs to, if one has been linked. */
+  memberId?: string | null;
 }
 
 export class UserRepository {
@@ -26,6 +28,7 @@ export class UserRepository {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
       include: {
+        member: { select: { id: true, deletedAt: true } },
         userRoles: {
           include: {
             role: {
@@ -59,6 +62,7 @@ export class UserRepository {
       passwordHash: user.passwordHash,
       roles,
       permissions,
+      memberId: user.member && !user.member.deletedAt ? user.member.id : null,
     };
   }
 
@@ -155,15 +159,22 @@ export class UserRepository {
   }
 
   async activate(id: string, passwordHash: string): Promise<User> {
-    return this.prisma.user.update({
-      where: { id },
-      data: {
-        status: "ACTIVE",
-        passwordHash,
-        activationTokenHash: null,
-        activationExpiresAt: null,
-      },
-    });
+    const [user] = await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id },
+        data: {
+          status: "ACTIVE",
+          passwordHash,
+          activationTokenHash: null,
+          activationExpiresAt: null,
+        },
+      }),
+      this.prisma.member.updateMany({
+        where: { userId: id, status: "PENDING" },
+        data: { status: "ACTIVE" },
+      }),
+    ]);
+    return user;
   }
 
   /**

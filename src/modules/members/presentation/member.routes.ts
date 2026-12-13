@@ -2,7 +2,7 @@ import { Router } from "express";
 import { prisma } from "../../../common/db/prisma.js";
 import { validate } from "../../../common/middleware/validate.js";
 import { authenticate } from "../../../common/middleware/authenticate.js";
-import { authorize } from "../../../common/middleware/authorize.js";
+import { authorize, authorizeAny } from "../../../common/middleware/authorize.js";
 import { PERMISSIONS } from "../../../common/permissions.js";
 import { MemberRepository } from "../infrastructure/member.repository.js";
 import { MemberService } from "../application/member.service.js";
@@ -16,6 +16,7 @@ import {
   importMembersSchema,
   addRelationshipSchema,
   relationshipIdSchema,
+  inviteMemberSchema,
 } from "./member.schemas.js";
 
 export function createMemberRouter(): Router {
@@ -32,6 +33,12 @@ export function createMemberRouter(): Router {
     authorize(PERMISSIONS.MEMBERS_VIEW),
     validate({ query: memberQuerySchema }),
     controller.list,
+  );
+
+  router.get(
+    "/next-number",
+    authorize(PERMISSIONS.MEMBERS_CREATE),
+    controller.nextNumber,
   );
 
   router.get(
@@ -74,6 +81,13 @@ export function createMemberRouter(): Router {
     authorize(PERMISSIONS.MEMBERS_CREATE),
     validate({ body: importMembersSchema }),
     controller.importMembers,
+  );
+
+  router.post(
+    "/:id/invite",
+    authorizeAny(PERMISSIONS.AUTH_MANAGE_USERS, PERMISSIONS.MEMBERS_UPDATE),
+    validate({ params: memberIdSchema, body: inviteMemberSchema }),
+    controller.invite,
   );
 
   router.post(

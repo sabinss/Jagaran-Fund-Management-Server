@@ -11,6 +11,8 @@ import { createMemberRouter } from './modules/members/presentation/member.routes
 import { createAccountingRouter } from './modules/accounting/presentation/accounting.routes.js';
 import { createSettingsRouter } from './modules/settings/presentation/settings.routes.js';
 import { createMeetingRouter } from './modules/meetings/presentation/meeting.routes.js';
+import { createRosterRouter } from './modules/roster/presentation/roster.routes.js';
+import { createLoanRouter } from './modules/loans/presentation/loan.routes.js';
 
 export function createApp() {
   const app = express();
@@ -60,6 +62,8 @@ export function createApp() {
   app.use('/api/v1/accounting', createAccountingRouter());
   app.use('/api/v1/settings', createSettingsRouter());
   app.use('/api/v1/meetings', createMeetingRouter());
+  app.use('/api/v1/roster', createRosterRouter());
+  app.use('/api/v1/loans', createLoanRouter());
 
   // Error handler (must be last)
   app.use(errorHandler);

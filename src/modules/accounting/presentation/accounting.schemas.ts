@@ -120,3 +120,47 @@ export const monthlyCollectionSchema = z.object({
 export const monthlySheetQuerySchema = z.object({
   period: periodString,
 });
+
+export const monthlyRemarkSchema = z.object({
+  memberId: z.string().uuid(),
+  period: periodString,
+  // Empty string clears the remark. Trimming happens in the service.
+  remarks: z.string().max(500, "Keep remarks under 500 characters"),
+});
+
+export const journalEntriesQuerySchema = z.object({
+  memberId: z.string().uuid().optional(),
+  accountCode: z.string().max(10).optional(),
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+  referenceType: z.string().max(50).optional(),
+  status: z.enum(["POSTED", "REVERSED"]).optional(),
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(25),
+});
+
+export const loanLedgerQuerySchema = z.object({
+  memberId: z.string().uuid().optional(),
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+});
+
+export const bankInterestSchema = z.object({
+  amount: positiveAmount,
+  transactionDate: dateString,
+  description: z.string().max(500).optional(),
+  reference: z.string().max(100).optional(),
+  sequence: z.number().int().positive().optional(),
+});
+
+export const detailedTrialBalanceQuerySchema = z.object({
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+});
+
+export const generalLedgerQuerySchema = z.object({
+  accountCode: z.string().max(10).optional(),
+  startDate: dateString.optional(),
+  endDate: dateString.optional(),
+  memberId: z.string().uuid().optional(),
+});

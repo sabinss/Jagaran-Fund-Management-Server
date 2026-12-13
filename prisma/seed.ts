@@ -9,6 +9,7 @@ import {
   CHART_OF_ACCOUNTS,
   ACCOUNTS,
 } from "../src/modules/accounting/domain/accounts.js";
+import { generateMemberCode } from "../src/modules/members/domain/member-code.js";
 
 const prisma = new PrismaClient();
 const scryptAsync = promisify(scrypt);
@@ -209,6 +210,10 @@ async function main() {
     const member = await prisma.member.create({
       data: {
         memberNumber: m.memberNumber,
+        memberCode: generateMemberCode(
+          `${m.firstName} ${m.lastName}`,
+          m.memberNumber,
+        ),
         fullName: `${m.firstName} ${m.lastName}`,
         phone: m.phone,
         address: m.address,

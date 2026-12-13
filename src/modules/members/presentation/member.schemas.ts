@@ -17,13 +17,13 @@ export const updateMemberSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format")
     .optional(),
-  status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]).optional(),
+  status: z.enum(["PENDING", "ACTIVE", "INACTIVE", "SUSPENDED"]).optional(),
   userId: z.string().uuid().nullable().optional(),
 });
 
 export const memberQuerySchema = z.object({
   search: z.string().optional(),
-  status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]).optional(),
+  status: z.enum(["PENDING", "ACTIVE", "INACTIVE", "SUSPENDED"]).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
 });
@@ -38,7 +38,7 @@ const importRowSchema = z.object({
   phone: z.string().optional(),
   address: z.string().optional(),
   joinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]).optional(),
+  status: z.enum(["PENDING", "ACTIVE", "INACTIVE", "SUSPENDED"]).optional(),
 });
 
 export const importMembersSchema = z.object({
@@ -57,4 +57,8 @@ export const relationshipIdSchema = z.object({
 
 export const updateMemberStatusSchema = z.object({
   status: z.enum(["ACTIVE", "INACTIVE"]),
+});
+
+export const inviteMemberSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address"),
 });

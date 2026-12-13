@@ -240,3 +240,71 @@ describe("User detail: permissions by role", () => {
     expect(new Set(permissions)).toEqual(union);
   });
 });
+
+describe("/auth/me: own member record", () => {
+  const LINKED_NUMBER = 900002;
+  let linkedToken: string;
+  let linkedMemberId: string;
+
+  beforeAll(async () => {
+    const passwordHash = await hashPassword(PASSWORD);
+    const memberRole = await prisma.role.findUniqueOrThrow({
+      where: { name: "member" },
+    });
+    const user = await prisma.user.create({
+      data: {
+        name: "Test Linked 001",
+        email: `test.linked.001${EMAIL_SUFFIX}`,
+        status: "ACTIVE",
+        passwordHash,
+        userRoles: { create: { roleId: memberRole.id } },
+      },
+    });
+    const member = await prisma.member.create({
+      data: {
+        memberNumber: LINKED_NUMBER,
+        fullName: "Me Check Member 001",
+        joinDate: new Date("2024-01-01"),
+        userId: user.id,
+      },
+    });
+    linkedMemberId = member.id;
+    linkedToken = (await login(user.email, PASSWORD)).body.data.accessToken;
+  });
+
+  afterAll(async () => {
+    await prisma.member.deleteMany({ where: { memberNumber: LINKED_NUMBER } });
+  });
+
+  it("returns the member id of the signed-in user", async () => {
+    const res = await request(app)
+      .get("/api/v1/auth/me")
+      .set("Authorization", `Bearer ${linkedToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.memberId).toBe(linkedMemberId);
+  });
+
+  it("returns null when the login has no member record", async () => {
+    const res = await request(app)
+      .get("/api/v1/auth/me")
+      .set("Authorization", `Bearer ${memberRoleToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.memberId).toBeNull();
+  });
+
+  it("returns null once the member record is removed", async () => {
+    await prisma.member.update({
+      where: { id: linkedMemberId },
+      data: { deletedAt: new Date() },
+    });
+
+    const res = await request(app)
+      .get("/api/v1/auth/me")
+      .set("Authorization", `Bearer ${linkedToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.memberId).toBeNull();
+  });
+});

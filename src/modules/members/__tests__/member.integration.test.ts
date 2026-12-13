@@ -55,7 +55,7 @@ describe("Member API Integration", () => {
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
     expect(res.body.data.fullName).toBe("Test_Dipak Karki");
-    expect(res.body.data.status).toBe("ACTIVE");
+    expect(res.body.data.status).toBe("PENDING");
     expect(res.body.data.memberNumber).toBeGreaterThan(0);
     createdId = res.body.data.id;
   });

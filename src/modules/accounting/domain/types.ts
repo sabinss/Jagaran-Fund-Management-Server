@@ -126,9 +126,89 @@ export interface MonthlySheetMember {
   contribution: PeriodPaymentStatus | null;
   outstandingFines: string;
   loans: MonthlySheetLoan[];
+  /** The treasurer's note for this period. Empty string when there is none. */
+  remarks: string;
 }
 
 export interface MonthlySheet {
   period: string;
   members: MonthlySheetMember[];
+}
+
+export type StatementCategory = "savings" | "kosh" | "loans" | "fines" | "other";
+
+export interface MemberStatementSummary {
+  savings: string;
+  koshPaid: string;
+  loansDisbursed: string;
+  principalRepaid: string;
+  outstandingPrincipal: string;
+  interestPaid: string;
+  finesCharged: string;
+  finesPaid: string;
+  outstandingFines: string;
+}
+
+export interface MemberStatementRow {
+  id: string;
+  transactionId: string;
+  journalRef: string;
+  date: string;
+  description: string;
+  transactionType: string;
+  category: StatementCategory;
+  /** Unsigned display amount in rupees (decimal string). */
+  amount: string;
+  /** Signed direction for display (+ or -). */
+  signedAmount: string;
+  /** Member's outstanding loan principal after this transaction (unchanged by interest payments). */
+  principalBalance: string;
+  isReversal: boolean;
+  status: "POSTED" | "REVERSED";
+}
+
+export interface MemberStatement {
+  memberId: string;
+  summary: MemberStatementSummary;
+  transactions: MemberStatementRow[];
+}
+
+export type BalanceSide = "Dr" | "Cr";
+
+export interface GeneralLedgerEntry {
+  id: string;
+  transactionId: string;
+  journalRef: string;
+  transactionDate: string;
+  description: string;
+  referenceType: string | null;
+  status: "POSTED" | "REVERSED";
+  isReversal: boolean;
+  memberId: string | null;
+  memberNumber: number | null;
+  memberCode: string | null;
+  memberName: string | null;
+  loanId: string | null;
+  debitAmount: string;
+  creditAmount: string;
+  runningBalance: string;
+  balanceSide: BalanceSide;
+}
+
+export interface GeneralLedgerAccount {
+  accountCode: string;
+  accountName: string;
+  accountType: string;
+  normalSide: BalanceSide;
+  openingBalance: string;
+  openingSide: BalanceSide;
+  totalDebit: string;
+  totalCredit: string;
+  closingBalance: string;
+  closingSide: BalanceSide;
+  entries: GeneralLedgerEntry[];
+}
+
+export interface GeneralLedgerResponse {
+  accounts: GeneralLedgerAccount[];
 }

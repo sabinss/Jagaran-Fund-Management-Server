@@ -136,6 +136,7 @@ export class UserService {
       status: user.status,
       roles: user.roles,
       permissions: user.permissions,
+      memberId: user.memberId ?? null,
       rolePermissions: await this.userRepo.findRolesWithPermissions(user.id),
     };
   }
